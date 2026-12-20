@@ -2,7 +2,7 @@
 export { EditorState, Compartment, StateEffect, StateField, Prec } from "@codemirror/state";
 export {
   EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter,
-  drawSelection, Decoration, highlightSpecialChars, placeholder, rectangularSelection,
+  drawSelection, Decoration, highlightSpecialChars, placeholder, rectangularSelection, hoverTooltip,
 } from "@codemirror/view";
 export { history, defaultKeymap, historyKeymap, indentWithTab, toggleComment, lineComment, lineUncomment, undo, redo, undoDepth, redoDepth, selectAll } from "@codemirror/commands";
 export {

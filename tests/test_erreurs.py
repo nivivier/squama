@@ -192,6 +192,180 @@ class TestErreurs(unittest.TestCase):
         debut, fin = err["colonnes"]
         self.assertEqual(err["code"][debut:fin], "é[5]")
 
+    # --- Erreurs fréquentes : une ligne de programme -> des mots de l'explication ou du conseil ---
+    def verifier_tous(self, cas):
+        for code, mots in cas:
+            with self.subTest(code=code):
+                _, err = executer(code + "\n")
+                self.assertIsNotNone(err)
+                texte = err["explication"] + " " + (err["conseil"] or "")
+                for mot in mots:
+                    self.assertIn(mot, texte, err)
+
+    def test_syntaxe_signes(self):
+        self.verifier_tous([
+            ("x = 1\nif x => 3:\n    pass", ["« => »", "« >= »"]),
+            ("x = 1\nif x =! 3:\n    pass", ["« != »"]),
+            ("x = 1\nif x > = 3:\n    pass", ["espace", "« >= »"]),
+            ("x = 1\nif x && x:\n    pass", ["« and »"]),
+            ("x = 1\nif x || x:\n    pass", ["« or »"]),
+            ("x = 1\nif !x:\n    pass", ["« not »"]),
+            ("x = 1\nx++", ["x += 1"]),
+            ("x = 1\nx--", ["x -= 1"]),
+            ("x = 3 +", ["Il manque une valeur après « + »"]),
+            ("x = 1.2.3", ["un seul point"]),
+            ("x = 012", ["commencer par 0"]),
+            ("print(1,,2)", ["deux virgules"]),
+            ("x = [1; 2]", ["points-virgules"]),
+            ("x = 1\nif x > 3 and < 5:\n    pass", ["Répète la variable"]),
+        ])
+
+    def test_syntaxe_affectation(self):
+        self.verifier_tous([
+            ("3 = x", ["À gauche du signe =", "x = 3"]),
+            ("x + 1 = 3", ["À gauche du signe ="]),
+            ("ma-note = 3", ["tiret", "ma_variable"]),
+            ("class = 3", ["« class » est un mot réservé"]),
+            ("True = 3", ["« True » est un mot réservé"]),
+        ])
+        # Une vraie comparaison garde le conseil « == ».
+        self.verifier_tous([("x = 1\nif x + 1 = 3:\n    pass", ["=="])])
+
+    def test_syntaxe_autres_mots(self):
+        self.verifier_tous([
+            ("si x == 3:\n    pass", ["« si » n'existe pas", "« if »"]),
+            ("if 1:\n    pass\nsinon:\n    pass", ["« else »"]),
+            ("if 1:\n    pass\nsinon si 2:\n    pass", ["« sinon si » n'existe pas", "« elif »"]),
+            ("tant que x < 3:\n    pass", ["« tant que » n'existe pas", "« while »"]),
+            ("pour i in range(3):\n    pass", ["« for »"]),
+            ("fonction f():\n    pass", ["« def »"]),
+            ("repeat 3:\n    pass", ["for i in range(3):"]),
+            ("let x = 3", ["x = 3"]),
+            ("x = 1\nif x == 1 then:\n    pass", ["« then » n'existe pas"]),
+            ("x = 1\nif x == 1 {\n    print(1)\n}", ["accolades"]),
+            ("afficher('a')", ["« print »"]),
+        ])
+
+    def test_syntaxe_boucles_et_blocs(self):
+        self.verifier_tous([
+            ("for i range(3):\n    pass", ["« in »"]),
+            ("for i on range(3):\n    pass", ["« in »"]),
+            ("for in range(3):\n    pass", ["nom de la variable"]),
+            ("for (i = 0; i < 3; i++):\n    pass", ["for i in range(10):"]),
+            ("x = 1\nif x:\n    pass\nprint(2)\nelse:\n    pass", ["Ce « else » n'est rattaché"]),
+            ("x = 1\nelif x:\n    pass", ["Ce « elif » n'est rattaché"]),
+            ("x = 1\nx == 3:\n    pass", ["il manque un mot au début"]),
+        ])
+
+    def test_syntaxe_fonctions_et_imports(self):
+        self.verifier_tous([
+            ("def f:\n    pass", ["parenthèses après le nom"]),
+            ("def ma fonction():\n    pass", ["un seul mot"]),
+            ("def f(x, x):\n    pass", ["le même nom", "« x »"]),
+            ("def f(a=1, b):\n    pass", ["sans valeur par défaut"]),
+            ("import math random", ["virgule"]),
+            ("import math.sqrt", ["from math import sqrt"]),
+        ])
+
+    def test_syntaxe_textes(self):
+        self.verifier_tous([
+            ("print('l'eau')", ["apostrophe", "guillemets doubles"]),
+            ("print('Aujourd'hui')", ["apostrophe"]),
+            ("print('J'ai faim')", ["apostrophe"]),
+            ('x = 1\nprint(f"{x")', ["accolade"]),
+            ('open("C:\\Users\\a.txt")', ["C:/Users"]),
+            ('x = {"a" 1}', ["« : » entre une clé"]),
+            ('x = {"a": 1 "b": 2}', ["virgule"]),
+        ])
+
+    def test_pas_de_fausse_piste_dans_les_textes(self):
+        # Les signes placés dans un texte ne doivent pas être pris pour l'erreur.
+        for code in ('x = "a && b => c!" 3', "x = \"l'eau d'ici\" 3"):
+            _, err = executer(code + "\n")
+            for mot in ("« and »", "« >= »", "« not »", "apostrophe"):
+                self.assertNotIn(mot, err["explication"] + (err["conseil"] or ""), err)
+
+    def test_execution_listes_et_textes(self):
+        self.verifier_tous([
+            ("[1] + 1", ["liste.append(valeur)"]),
+            ("', '.join([1, 2])", ["str(x) for x in liste"]),
+            ("'a' in 3", ["« in » ne peut pas chercher"]),
+            ("3 in 'abc'", ["chercher un nombre entier (int) dans un texte"]),
+            ("[1].index(3)", ["n'est pas dans la liste"]),
+            ("l = [1]\nl.push(2)", ["liste.append(valeur)"]),
+            ("l = [1]\nl.length", ["len(x)"]),
+            ("max(3)", ["attendait une liste"]),
+            ("for i in 5:\n    pass", ["for i in range(n):"]),
+            ("'abc'[9]", ["une lettre"]),
+            ("x = 'abc'\nx[0] = 'z'", ["élément d'un texte"]),
+            ("s = {1}\ns.remove(2)", ["dans l'ensemble"]),
+            ("d = {'a': 1}\nfor k in d:\n    del d[k]", ["modifié pendant"]),
+            ("d = {'a': 1}\nfor k, v in d:\n    pass", ["d.items()"]),
+            ("a, b = 5", ["plusieurs variables"]),
+        ])
+
+    def test_virgule_decimale(self):
+        self.verifier_tous([
+            ("x = 1,5\nprint(x + 1)", ["« x » n'est pas un nombre", "ligne 1 : x = 1.5"]),
+            ("x = 1,5\nprint(2 - x)", ["ligne 1 : x = 1.5"]),
+            ("x = 1,5\nif x > 1:\n    pass", ["ligne 1 : x = 1.5"]),
+            ("import math\nx = 1,5\nmath.sqrt(x)", ["ligne 2 : x = 1.5"]),
+            ("x = 1\nx += 1,5", ["Écris un point : 1.5"]),
+            ("x = 1\nif x > 1,5:\n    pass", ["Écris 1.5"]),
+        ])
+        # Un vrai tuple n'est pas une virgule décimale.
+        _, err = executer("x = (1, 5)\nprint(x + 1)\n")
+        self.assertNotIn("1.5", err["explication"] + err["conseil"])
+
+    def test_execution_nombres(self):
+        self.verifier_tous([
+            ("import math\nmath.sqrt(-1)", ["Calcul mathématique impossible"]),
+            ("import math\nmath.log(0)", ["Calcul mathématique impossible"]),
+            ("import math\nmath.sqrt('4')", ["attendait un nombre", "int()"]),
+            ("int(None)", ["None", "return"]),
+            ("int([1])", ["une liste (list)"]),
+            ("abs('a')", ["abs() ne fonctionne pas avec un texte"]),
+            ("round('a')", ["round() ne fonctionne pas avec un texte"]),
+            ("'3' - '2'", ["int() ou float()"]),
+            ("range(1, 5, 0)", ["Le pas"]),
+        ])
+
+    def test_execution_fonctions_classes(self):
+        self.verifier_tous([
+            ("class A:\n    def f():\n        pass\nA().f()", ["self"]),
+            ("class A:\n    def __init__(self, x):\n        pass\nA(1, 2)",
+             ["« A » a reçu 2 valeur(s)", "attend 1"]),
+            ("def f(a):\n    pass\nf(1, 2)", ["« f » a reçu 2 valeur(s)", "attend 1"]),
+            ("raise 'erreur'", ["raise ValueError"]),
+            ("raise ValueError('trop petit')", ["signalé lui-même", "trop petit"]),
+            ("raise NotImplementedError", ["pas encore écrite"]),
+        ])
+
+    def test_execution_modules_et_fichiers(self):
+        self.verifier_tous([
+            ("import random\nrandom.choice([])", ["la liste est vide"]),
+            ("import random\nrandom.sample([1], 5)", ["plus d'éléments"]),
+            ("import datetime\ndatetime.date(2024, 2, 30)", ["Ce jour n'existe pas"]),
+            ("f = open('a.txt', 'w')\nf.close()\nf.write('a')", ["déjà fermé"]),
+            ("open('a.txt', 'w').write(3)", ["str(x)"]),
+            ("open('a.txt', 'z')", ["mode d'ouverture"]),
+        ])
+
+    def test_couleur_turtle(self):
+        # Sans ouvrir de fenêtre : on donne directement l'erreur de turtle à expliquer().
+        from squama import erreurs
+        TurtleGraphicsError = type("TurtleGraphicsError", (Exception,), {})
+        err = erreurs.expliquer(TurtleGraphicsError("bad color string: bleu"), "programme.py")
+        self.assertIn('"blue"', err["conseil"])
+
+    def test_ancien_message_de_python(self):
+        # La version web peut utiliser une autre version de Python, avec d'autres messages.
+        from squama import erreurs
+        for exc, mot in ((ValueError("math domain error"), "mathématique"),
+                         (ValueError("3 is not in list"), "liste"),
+                         (TypeError("argument of type 'int' is not iterable"), "parcourir")):
+            self.assertIn(mot, erreurs.expliquer(exc, "programme.py")["explication"])
+
 
 if __name__ == "__main__":
     unittest.main()

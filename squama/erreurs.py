@@ -55,6 +55,37 @@ IMPORTS_OUBLIES = {
     "mean": "statistics", "median": "statistics",
 }
 
+# Fonctions que les élèves cherchent en français -> nom en Python.
+NOMS_FRANCAIS = {
+    "afficher": "print", "affiche": "print", "imprimer": "print", "ecrire": "print", "écrire": "print",
+    "saisir": "input", "lire": "input", "demander": "input", "longueur": "len", "taille": "len",
+    "vrai": "True", "faux": "False", "rien": "None", "null": "None", "entier": "int",
+    "arrondir": "round", "somme": "sum", "maximum": "max", "minimum": "min",
+}
+
+# Méthodes d'autres langages, ou d'un autre type : (type, nom) -> conseil.
+AJOUTER_LISTE = "Pour ajouter un élément à la fin d'une liste, écris : liste.append(valeur)"
+LONGUEUR = "Pour connaître la taille, utilise la fonction len() : len(x)"
+AJOUTER_TEXTE = "Pour ajouter des lettres à un texte, utilise + : texte = texte + \"abc\""
+METHODES = {
+    ("list", "push"): AJOUTER_LISTE, ("list", "add"): AJOUTER_LISTE, ("list", "ajouter"): AJOUTER_LISTE,
+    ("tuple", "append"): "Un tuple ne peut pas être modifié : utilise une liste [ ] à la place.",
+    ("set", "append"): "Pour ajouter un élément à un ensemble, écris : ensemble.add(valeur)",
+    ("dict", "append"): "Pour ajouter une valeur à un dictionnaire, écris : dico[cle] = valeur",
+    ("dict", "add"): "Pour ajouter une valeur à un dictionnaire, écris : dico[cle] = valeur",
+    ("str", "append"): AJOUTER_TEXTE, ("str", "add"): AJOUTER_TEXTE,
+    ("str", "reverse"): "Pour inverser un texte, écris : texte[::-1]",
+    ("list", "contains"): "Pour savoir si une valeur est dans la liste, écris : if x in liste:",
+    ("str", "contains"): "Pour savoir si un morceau est dans le texte, écris : if \"a\" in texte:",
+    ("list", "join"): "join s'écrit sur le séparateur : \", \".join(liste)",
+    ("list", "split"): "split fonctionne avec un texte, pas avec une liste.",
+}
+
+COULEURS = {
+    "rouge": "red", "bleu": "blue", "vert": "green", "jaune": "yellow", "noir": "black", "blanc": "white",
+    "rose": "pink", "gris": "gray", "violet": "purple", "marron": "brown", "orange": "orange",
+}
+
 CATEGORIES = [
     (IndentationError, "Erreur d'indentation"),
     (SyntaxError, "Erreur de syntaxe"),
@@ -77,11 +108,42 @@ CATEGORIES = [
     (AssertionError, "Vérification échouée"),
     (EOFError, "Saisie manquante"),
     (MemoryError, "Mémoire insuffisante"),
+    (StopIteration, "Plus rien à lire"),
+    (NotImplementedError, "Partie pas encore écrite"),
+    (RuntimeError, "Erreur pendant l'exécution"),
 ]
 
 
 def nom_type(nom):
     return NOMS_TYPES.get(nom, "un objet de type « %s »" % nom)
+
+
+def _de(nom):
+    """« de » ou « d' » : d'un texte, d'une liste, de None."""
+    return ("d'" if nom[:1] in "aeiouAEIOU" else "de ") + nom
+
+
+def _majuscule(texte):
+    return texte[:1].upper() + texte[1:]
+
+
+def _nom_fonction(nom):
+    """Nom simple d'une fonction : « A.__init__ » -> « A », « f.<locals>.g » -> « g »."""
+    parties = [p for p in nom.split(".") if p != "<locals>"]
+    if parties[-1] == "__init__" and len(parties) > 1:
+        return parties[-2]
+    return parties[-1]
+
+
+def _est_methode(nom):
+    """Vrai pour « A.f » (méthode d'une classe), faux pour « f » ou « f.<locals>.g »."""
+    parties = nom.split(".")
+    return len(parties) > 1 and parties[-2] != "<locals>"
+
+
+def _ligne(cadre):
+    """Texte de la ligne de l'élève qui a échoué."""
+    return linecache.getline(cadre.f_code.co_filename, cadre.f_lineno).strip() if cadre is not None else ""
 
 
 def _proche(nom, candidats):
@@ -150,6 +212,18 @@ CARACTERES_INTERDITS = {
     "00F7": "le signe ÷ (en Python, la division s'écrit /)",
 }
 
+# « ouvert » ou « ouverte », « au crochet » ou « à la parenthèse »...
+FEMININ = {"(": "e", ")": "e", "[": "", "]": "", "{": "e", "}": "e"}
+A_PARENTHESE = {"(": "à la parenthèse « ( »", "[": "au crochet « [ »", "{": "à l'accolade « { »"}
+
+# Mots français ou d'un autre langage en début de ligne -> mot de Python.
+MOTS_ETRANGERS = {
+    "si": "if", "sinon": "else", "sinonsi": "elif", "elseif": "elif", "pour": "for",
+    "tantque": "while", "fonction": "def", "function": "def", "importer": "import",
+    "retourner": "return", "retourne": "return", "renvoyer": "return", "renvoie": "return",
+    "essayer": "try", "classe": "class", "afficher": "print", "switch": "match",
+}
+
 DEBUT_BLOC = r"(if|elif|else|for|while|def|class|try|except|finally|with)\b"
 
 
@@ -202,6 +276,216 @@ def _parenthese_non_fermee(lignes):
     return pile[-1] if pile else None
 
 
+def _sans_textes(code):
+    """Remplace chaque texte entre guillemets par "" : on ne cherche les signes que dans le code."""
+    return re.sub(r"\"[^\"]*\"|'[^']*'", '""', code)
+
+
+def _compile(source):
+    try:
+        compile(source, "<essai>", "exec")
+        return True
+    except (SyntaxError, ValueError):
+        return False
+
+
+def _syntaxe_precise(m, msg, code):
+    """Erreurs reconnues au message précis de Python, ou à la ligne seule."""
+    st = _sans_textes(code)
+    if re.match(DEBUT_BLOC, code) and re.search(r"(?<![=(,\[:])\s*\{\s*\}?$", st) and not re.search(r"\bin\s*\{", st):
+        return ("En Python, un bloc ne s'écrit pas avec des accolades { }.",
+                "Termine la ligne par « : » et décale les lignes du bloc de 4 espaces. Supprime aussi "
+                "l'accolade } de la fin.")
+    if re.match(r"for\s*\([^)]*;", st) or re.match(r"for\s+\w+\s*=", st):
+        return ("Cette boucle for n'est pas écrite comme en Python.",
+                "Pour compter de 0 à 9, écris : for i in range(10):")
+    if "unicodeescape" in m:
+        return ("Dans un texte, le signe \\ a un sens spécial : Python ne peut pas lire ce chemin.",
+                "Écris le chemin avec des / : \"C:/Users/...\", ou ajoute un r devant le texte : "
+                "r\"C:\\Users\\...\"")
+    if "unterminated string" in m or "invalid syntax" in m:
+        sans_doubles = re.sub(r'"[^"]*"', '""', code)
+        if re.search(r"'(?:[^'\"]*[^\w'\"])?(?:[ldjmtscn]|qu|aujourd)'[^\W\d_]", sans_doubles, re.I):
+            return ("L'apostrophe à l'intérieur du texte est prise pour la fin du texte.",
+                    "Entoure le texte de guillemets doubles : \"l'eau\" et non 'l'eau'.")
+    if "f-string" in m:
+        if "expecting '}'" in m:
+            return ("Dans ce texte f\"...\", une accolade { n'est pas fermée, ou son contenu est mal écrit.",
+                    "Chaque variable s'écrit entre deux accolades : f\"Bonjour {prenom}\"")
+        if "single '}'" in m:
+            return ("Dans ce texte f\"...\", une accolade } est en trop.",
+                    "Chaque variable s'écrit entre deux accolades : f\"Bonjour {prenom}\". "
+                    "Pour afficher une vraie accolade, écris }}.")
+        return ("Dans ce texte f\"...\", ce qui est entre les accolades { } n'est pas correct.",
+                "Mets entre les accolades une variable ou un calcul : f\"Total : {a + b}\"")
+    r = re.match(r"(%s)\s*=(?!=)" % "|".join(keyword.kwlist), code)
+    if r:
+        return ("« %s » est un mot réservé de Python : il ne peut pas servir de nom de variable." % r.group(1),
+                "Choisis un autre nom, par exemple « classe » ou « valeur ».")
+    if "duplicate" in m and ("argument" in m or "parameter" in m):
+        r = re.search(r"'(\w+)'", msg)
+        return ("Deux paramètres de la fonction portent le même nom%s." % (" : « %s »" % r.group(1) if r else ""),
+                "Donne un nom différent à chaque paramètre.")
+    if "without a default follows" in m or "non-default argument follows" in m:
+        return ("Un paramètre sans valeur par défaut est placé après un paramètre qui en a une.",
+                "Mets d'abord les paramètres simples : def f(b, a=1): et non def f(a=1, b):")
+    if "keyword argument repeated" in m:
+        return ("Le même paramètre est donné deux fois dans cet appel.", "Garde une seule des deux valeurs.")
+    if "expression cannot contain assignment" in m:
+        return ("Entre les parenthèses, le signe = est mal placé.",
+                "Pour comparer deux valeurs, utilise ==. Pour donner une valeur à une variable, "
+                "fais-le sur une ligne à part, avant l'appel.")
+    if "leading zeros" in m:
+        return ("Un nombre entier ne peut pas commencer par 0.",
+                "Écris 12 et non 012. Pour garder le zéro (numéro de téléphone, code postal), "
+                "utilise un texte : \"012\".")
+    if "after line continuation" in m:
+        return ("Le signe \\ ne peut pas être utilisé ici.", "Pour diviser, utilise / (ou // pour la division entière).")
+    if "one or more names after 'import'" in m:
+        return ("Il manque ce que tu veux importer, après le mot import.",
+                "Écris par exemple : import random, ou from math import sqrt")
+    if "used prior to global" in m or "assigned to before global" in m:
+        return ("La ligne global arrive trop tard : la variable a déjà été utilisée dans la fonction.",
+                "Place la ligne global tout au début de la fonction.")
+    if "is parameter and global" in m:
+        return ("Cette variable est à la fois un paramètre de la fonction et une variable global.",
+                "Supprime la ligne global, ou donne un autre nom au paramètre.")
+    if "expected 'else' after" in m:
+        return ("Ce « if » écrit sur une seule ligne n'a pas de « else ».",
+                "Écris par exemple : x = 5 if a > 3 else 0. Sinon, écris un if normal sur plusieurs lignes.")
+    if "follows an 'else' block" in m:
+        return ("Ce elif est placé après le else.", "Le else doit toujours venir en dernier, après tous les elif.")
+    if "after dictionary key" in m or ("forgot a comma" in m and
+                                       re.search(r'\{(?:[^{}]*,)?\s*""\s+[\w\[(]', st)):
+        return ("Dans ce dictionnaire, il manque « : » entre une clé et sa valeur.",
+                "Écris par exemple : {\"pommes\": 3, \"poires\": 5}")
+    if "expected '('" in m or re.match(r"def\s+\w+\s*:", code):
+        if re.match(r"def\s+\w+\s+\w", code):
+            return ("Un nom de fonction s'écrit en un seul mot, suivi de parenthèses.",
+                    "Remplace les espaces du nom par des _ : def ma_fonction():")
+        if code.startswith("def"):
+            return ("Il manque les parenthèses après le nom de la fonction.",
+                    "Même sans paramètre, écris les parenthèses : def ma_fonction():")
+    if "cannot assign to" in m and not re.match(r"(if|elif|while|return|assert)\b", code):
+        if re.match(r"[^\W\d]\w*(-[^\W\d]\w*)+\s*=(?!=)", code):
+            return ("Un nom de variable ne peut pas contenir de tiret : Python le lit comme une soustraction.",
+                    "Remplace le tiret par _ : ma_variable et non ma-variable.")
+        r = re.match(r"([^=]+?)\s*=\s*([^\W\d]\w*)$", code)
+        conseil = ("Écris la variable à gauche et le calcul à droite : resultat = a + b "
+                   "(et non a + b = resultat).")
+        if r and r.group(2) not in keyword.kwlist and "," not in r.group(1):
+            conseil = "Écris dans l'autre sens : %s = %s" % (r.group(2), r.group(1))
+        return ("À gauche du signe =, il doit y avoir un nom de variable.", conseil)
+    return None
+
+
+def _syntaxe_devinee(code):
+    """Pour « invalid syntax » : erreurs fréquentes reconnues à la ligne."""
+    st = _sans_textes(code)
+
+    # --- Mots qui n'existent pas en Python ---
+    r = re.match(r"([^\W\d]+)(\s+(?:si|que)\b)?", st)
+    mot = (r.group(1) + (r.group(2) or "").strip()).lower() if r else ""
+    if r and r.group(1) not in keyword.kwlist and not re.match(r"\s*[=.,\[]", st[r.end():]):
+        if mot not in MOTS_ETRANGERS:
+            mot = r.group(1).lower()
+        if mot in MOTS_ETRANGERS:
+            return ("« %s » n'existe pas en Python." % code[:r.end() if mot != r.group(1).lower() else r.end(1)],
+                    "Écris « %s » à la place." % MOTS_ETRANGERS[mot])
+        if mot in ("repeat", "répéter", "repeter", "répète", "repete"):
+            return ("« %s » n'existe pas en Python." % r.group(1),
+                    "Pour répéter 3 fois, écris : for i in range(3):")
+        if re.match(r"(var|let|const|int|float|str|string)\s+\w+\s*(=|$)", st):
+            return ("En Python, on ne met rien devant le nom d'une variable pour la créer.",
+                    "Écris simplement le nom et sa valeur : x = 3")
+
+    # --- Signes ---
+    for faux, vrai in (("=>", ">="), ("=<", "<="), ("=!", "!="), ("===", "=="), ("<>", "!=")):
+        if faux in st and (faux != "=!" or re.match(r"(if|elif|while)\b", code)):
+            return ("Le signe « %s » n'existe pas en Python." % faux, "Écris « %s »." % vrai)
+    r = re.search(r"([<>!=])\s+=(?!=)", st)
+    if r:
+        return ("Il y a un espace au milieu du signe « %s= »." % r.group(1),
+                "Écris « %s= » sans espace.%s" % (r.group(1), " Pour donner une valeur à une variable, "
+                                                  "un seul = suffit." if r.group(1) == "=" else ""))
+    if "&&" in st:
+        return ("Le signe « && » n'existe pas en Python.", "Écris « and » : if x > 0 and x < 10:")
+    if "||" in st:
+        return ("Le signe « || » n'existe pas en Python.", "Écris « or » : if x == 1 or x == 2:")
+    r = re.search(r"(\w+)\s*(\+\+|--)\s*(?:[;):]|$)", st)
+    if r:
+        return ("« %s » n'existe pas en Python." % r.group(2),
+                "Écris : %s %s= 1" % (r.group(1), r.group(2)[0]))
+    if re.search(r"!(?!=)", st):
+        return ("Le signe « ! » seul n'existe pas en Python.", "Pour dire le contraire, écris « not » : if not gagne:")
+    if re.match(r"\w+\s*:=", st):
+        return ("Le signe « := » ne s'utilise pas ici.", "Pour donner une valeur à une variable, écris simplement =.")
+    r = re.search(r"[$?]", st)
+    if r:
+        return ("Le signe « %s » n'est pas utilisé en Python." % r.group(0), "Supprime-le.")
+
+    # --- Boucles et conditions ---
+    r = re.match(r"(?:if|elif|while)\b[^(\[{]*?(?<![\w.])(\d+),(\d+)", st)
+    if r:
+        return ("Un nombre à virgule s'écrit avec un point en Python.", "Écris %s.%s" % r.groups())
+    if re.match(DEBUT_BLOC, code):
+        r = re.search(r"\b(then|do|alors|faire)\s*:?$", st)
+        if r:
+            return ("« %s » n'existe pas en Python." % r.group(1),
+                    "Termine simplement la ligne par « : ».")
+        if re.match(r"for\s+in\b", st):
+            return ("Il manque le nom de la variable entre for et in.", "Écris par exemple : for i in range(10):")
+        if re.match(r"for\s+\w+(\s*,\s*\w+)*\s+(?!in\b)\w", st):
+            return ("Il manque le mot « in » après la variable de la boucle for.",
+                    "Écris par exemple : for i in range(10):")
+        if re.match(r"for\b.*\brange\s+\w", st):
+            return ("Il manque les parenthèses après range.", "Écris par exemple : for i in range(10):")
+    r = re.search(r"\b(and|or)\s*(<=|>=|==|!=|<|>)", st)
+    if r:
+        return ("Après « %s », il faut une comparaison complète." % r.group(1),
+                "Répète la variable : if x > 3 and x < 5: (et non if x > 3 and < 5:).")
+    r = re.match(r"(else|elif|except|finally)\b", code)
+    if r:
+        debut = "if 1:\n pass\n" if r.group(1) in ("else", "elif") else "try:\n pass\n"
+        if _compile(debut + code) or _compile(debut + code + " pass"):
+            parent = "if" if r.group(1) in ("else", "elif") else "try"
+            return ("Ce « %s » n'est rattaché à aucun « %s »." % (r.group(1), parent),
+                    "Il doit avoir le même décalage que son « %s », et aucune ligne non décalée ne doit "
+                    "les séparer." % parent)
+
+    # --- Fonctions, importations ---
+    if re.match(r"def\s+\w+\s*\((?:[^()]*,)?\s*(?:\d|\"\")", st):
+        return ("Dans la définition d'une fonction, les parenthèses contiennent des noms, pas des valeurs.",
+                "Écris def f(x): puis donne la valeur lors de l'appel : f(3)")
+    if re.match(r"import\s+\w+\s+\w", st):
+        return ("Pour importer plusieurs modules, il faut les séparer par une virgule.",
+                "Écris par exemple : import math, random")
+    if re.match(r'(import|from)\s+""', st):
+        return ("Le nom d'un module s'écrit sans guillemets.", "Écris par exemple : import math")
+    if re.match(r"from\s+[\w.]+$", st):
+        return ("Il manque la fin de la ligne : que veux-tu importer ?", "Écris par exemple : from math import sqrt")
+    if re.match(r"global\s+\w+\s*=", st):
+        return ("La ligne global ne peut pas donner une valeur en même temps.",
+                "Écris deux lignes : global x, puis x = 3")
+
+    # --- Nombres, virgules, fin de ligne ---
+    if re.search(r"\d\.\d+\.\d", st):
+        return ("Un nombre ne peut contenir qu'un seul point.", "Si ce n'est pas un nombre (une version, une date), "
+                "mets-le entre guillemets.")
+    if re.search(r",\s*,", st):
+        return ("Il y a deux virgules de suite.", "Supprime une virgule, ou ajoute la valeur qui manque entre les deux.")
+    if re.search(r"[(\[][^)\]]*;", st):
+        return ("Les valeurs se séparent par des virgules, pas par des points-virgules.",
+                "Remplace « ; » par « , ».")
+    r = re.search(r"(\*\*|//|[-+*/%=<>]=?|\b(?:and|or|not|in|is))\s*:?$", st)
+    if r:
+        return ("Il manque une valeur après « %s »." % r.group(1), "Complète la ligne, ou supprime ce signe.")
+    if re.match(r"(if|for|while|def|with)\b.*:\s*(if|for|while|def|with|try)\b", st):
+        return ("Deux instructions qui se terminent par « : » ne peuvent pas être sur la même ligne.",
+                "Passe à la ligne après les premiers deux-points, et décale la suite de 4 espaces.")
+    return None
+
+
 def _expliquer_syntaxe(exc, lignes):
     """Renvoie (explication, conseil, ligne_corrigée_ou_None)."""
     msg = exc.msg or ""
@@ -235,10 +519,15 @@ def _expliquer_syntaxe(exc, lignes):
     r = re.search(r"U\+([0-9A-Fa-f]{4,6})", msg)
     if r and ("invalid character" in m or "non-printable" in m):
         code_car = r.group(1).upper()
-        quoi = CARACTERES_INTERDITS.get(code_car, "un caractère que Python ne comprend pas (U+%s)" % code_car)
+        quoi = CARACTERES_INTERDITS.get(code_car, "le caractère « %s », que Python ne comprend pas"
+                                       % chr(int(code_car, 16)))
         return ("Cette ligne contient %s." % quoi,
                 "Efface ce caractère et retape-le directement au clavier. Attention aux "
                 "textes copiés depuis un traitement de texte ou une page web.", None)
+
+    precise = _syntaxe_precise(m, msg, code)
+    if precise:
+        return precise + (None,)
 
     # --- Textes (guillemets) ---------------------------------------------
     if "triple-quoted" in m:
@@ -252,23 +541,22 @@ def _expliquer_syntaxe(exc, lignes):
     # --- Parenthèses -----------------------------------------------------
     r = re.search(r"'(.)' was never closed", msg)
     if r:
-        return ("%s ouverte ici n'est jamais fermée." % NOMS_PARENTHESES.get(r.group(1), r.group(1)),
-                "Ajoute le symbole fermant (%s) au bon endroit." % PARENTHESES.get(r.group(1), "?"), None)
+        return ("{0} ouvert{1} ici n'est jamais fermé{1}.".format(NOMS_PARENTHESES[r.group(1)], FEMININ[r.group(1)]),
+                "Ajoute le symbole fermant « %s » au bon endroit." % PARENTHESES.get(r.group(1), "?"), None)
     r = re.search(r"closing parenthesis '(.)' does not match opening parenthesis '(.)'", msg)
     if r:
-        return ("%s ne correspond pas à %s ouverte avant."
-                % (NOMS_PARENTHESES.get(r.group(1), r.group(1)),
-                   NOMS_PARENTHESES.get(r.group(2), r.group(2)).lower()),
+        return ("%s ne correspond pas %s ouvert%s avant."
+                % (NOMS_PARENTHESES[r.group(1)], A_PARENTHESE[r.group(2)], FEMININ[r.group(2)]),
                 "Chaque ( se ferme avec ), chaque [ avec ] et chaque { avec }.", None)
     r = re.search(r"unmatched '(.)'", msg)
     if r:
-        return ("%s est fermée en trop : elle n'a jamais été ouverte." % NOMS_PARENTHESES.get(r.group(1), r.group(1)),
+        return ("%s est en trop : rien n'a été ouvert avant." % NOMS_PARENTHESES[r.group(1)],
                 "Compte les parenthèses : il doit y avoir autant d'ouvrantes que de fermantes.", None)
     if "unexpected eof" in m or "was never closed" in m:
         trouve = _parenthese_non_fermee(lignes)
         if trouve:
-            return ("%s n'est jamais fermée." % NOMS_PARENTHESES[trouve[0]],
-                    "Ajoute le symbole fermant (%s) au bon endroit." % PARENTHESES[trouve[0]], trouve[1])
+            return ("%s n'est jamais fermé%s." % (NOMS_PARENTHESES[trouve[0]], FEMININ[trouve[0]]),
+                    "Ajoute le symbole fermant « %s » au bon endroit." % PARENTHESES[trouve[0]], trouve[1])
         return ("Le programme s'arrête alors qu'une instruction n'est pas terminée.",
                 "Vérifie les parenthèses, crochets et guillemets : sont-ils tous fermés ?", None)
 
@@ -319,9 +607,13 @@ def _expliquer_syntaxe(exc, lignes):
     # --- « invalid syntax » : on essaie de deviner -----------------------
     trouve = _parenthese_non_fermee(lignes[: (exc.lineno or 1) - 1])
     if trouve:
-        return ("%s ouverte à la ligne %d n'est jamais fermée." % (NOMS_PARENTHESES[trouve[0]], trouve[1]),
-                "Ajoute le symbole fermant (%s) à la fin de l'instruction." % PARENTHESES[trouve[0]],
+        return ("{0} ouvert{1} à la ligne {2} n'est jamais fermé{1}.".format(
+                    NOMS_PARENTHESES[trouve[0]], FEMININ[trouve[0]], trouve[1]),
+                "Ajoute le symbole fermant « %s » à la fin de l'instruction." % PARENTHESES[trouve[0]],
                 trouve[1])
+    devinee = _syntaxe_devinee(code)
+    if devinee:
+        return devinee + (None,)
     if re.match(r"(if|elif|while)\b", code) and re.search(r"(?<![=!<>])=(?!=)", code):
         return ("Le signe = sert à donner une valeur à une variable, pas à comparer.",
                 "Pour comparer deux valeurs, utilise == (par exemple : if x == 3:).", None)
@@ -339,6 +631,9 @@ def _expliquer_syntaxe(exc, lignes):
         if s:
             return ("Python ne comprend pas cette ligne.",
                     "Tu voulais peut-être écrire le mot-clé « %s » ?" % s, None)
+    if code.endswith(":") and not re.match(r"(%s)\b" % "|".join(keyword.kwlist), code):
+        return ("Cette ligne se termine par « : », mais il manque un mot au début (if, for, while, def...).",
+                "Pour tester une condition, écris par exemple : if x == 3:", None)
     return ("Python ne comprend pas cette ligne : elle n'est pas écrite selon les règles du langage.",
             "Vérifie les deux-points « : » en fin de ligne, les parenthèses, les guillemets, "
             "les virgules... et regarde aussi la ligne juste au-dessus.", None)
@@ -359,7 +654,10 @@ def _nom_inconnu(exc, cadre, dossier):
                              "from %s import %s" % (nom, module, module, nom))
     candidats = list(dir(builtins)) + keyword.kwlist
     if cadre is not None:
-        candidats += list(cadre.f_locals) + list(cadre.f_globals)
+        variables = list(cadre.f_locals) + list(cadre.f_globals)
+        candidats += variables
+        if nom.lower() in NOMS_FRANCAIS and not _proche(nom, variables):
+            return explication, "En Python, écris « %s »." % NOMS_FRANCAIS[nom.lower()]
     conseil = _conseil_suggestion(nom, candidats)
     if conseil is None:
         conseil = ("Vérifie l'orthographe (les majuscules comptent). Si c'est une variable, elle doit "
@@ -380,6 +678,10 @@ def _locale_sans_valeur(exc, cadre, dossier):
 def _module_introuvable(exc, cadre, dossier):
     nom = getattr(exc, "name", None) or "?"
     racine = nom.split(".")[0]
+    if "is not a package" in str(exc):
+        module, _, element = nom.rpartition(".")
+        return ("On ne peut pas importer « %s » de cette façon." % nom,
+                "Écris : from %s import %s" % (module, element))
     conseil = _conseil_suggestion(racine, _modules_standards())
     if conseil is None:
         conseil = ("Vérifie l'orthographe du nom. Seuls les modules standards de Python sont "
@@ -409,6 +711,8 @@ def _attribut(exc, cadre, dossier):
         if _fichier_masque(module, dossier) or "partially initialized" in msg:
             return ("Le module « %s » ne contient pas « %s »." % (module, nom), _conseil_masque(module))
         conseil = _conseil_suggestion(nom, dir(sys.modules.get(module)) if module in sys.modules else [])
+        if module == "datetime" and nom in ("now", "today", "strptime"):
+            conseil = "Le module contient un type du même nom. Écris : datetime.datetime.%s(...)" % nom
         return ("Le module « %s » ne contient rien qui s'appelle « %s »." % (module, nom),
                 conseil or "Vérifie l'orthographe (les majuscules comptent).")
     r = re.search(r"'(\w+)' object has no attribute '(\w+)'", msg) or \
@@ -425,8 +729,10 @@ def _attribut(exc, cadre, dossier):
             if objet is None:
                 objet = getattr(builtins, type_nom, None)
             conseil = _conseil_suggestion(nom, dir(objet)) if objet is not None else None
-            conseil = conseil or "Vérifie l'orthographe, ou le type de la valeur avec print(type(...))."
-        return ("%s n'a pas d'attribut ou de méthode « %s »." % (nom_type(type_nom).capitalize(), nom),
+            if type_nom in ("list", "str", "tuple", "dict", "set") and nom in ("length", "size", "len", "longueur"):
+                conseil = LONGUEUR
+            conseil = METHODES.get((type_nom, nom)) or conseil or "Vérifie l'orthographe, ou le type de la valeur avec print(type(...))."
+        return ("%s n'a pas d'attribut ou de méthode « %s »." % (_majuscule(nom_type(type_nom)), nom),
                 conseil)
     return "Attribut inconnu : %s" % (nom or msg), None
 
@@ -445,15 +751,115 @@ def _arguments(nombre):
     return nombre.replace("from ", "de ").replace(" to ", " à ")
 
 
+def _moins_un(nombre):
+    """Retire self du nombre de valeurs annoncé par Python (« 2 », « from 1 to 3 »)."""
+    return re.sub(r"\d+", lambda n: str(max(0, int(n.group()) - 1)), nombre)
+
+
+def _trop_de_valeurs(r):
+    nom, attendu, recu = r.groups()
+    if _est_methode(nom):
+        if attendu == "0":
+            return ("La fonction « %s » de la classe n'a pas de paramètre self." % _nom_fonction(nom),
+                    "Dans une classe, le premier paramètre de chaque fonction est self : def %s(self):"
+                    % _nom_fonction(nom))
+        attendu, recu = _moins_un(attendu), _moins_un(recu)
+    return ("La fonction « %s » a reçu %s valeur(s) entre parenthèses, mais en attend %s."
+            % (_nom_fonction(nom), recu, _arguments(attendu)),
+            "Compare les valeurs données lors de l'appel avec la définition de la fonction (def).")
+
+
+def _pas_convertible(r):
+    """int(None), float([1])..."""
+    return ("%s() ne peut pas transformer %s en nombre." % (r.group(1), nom_type(r.group(2))),
+            "La valeur vaut None : une fonction sans return renvoie None." if r.group(2) == "NoneType" else
+            "Pour une liste, transforme ses éléments un par un : %s(liste[0])" % r.group(1)
+            if r.group(2) in ("list", "tuple") else "Donne un texte ou un nombre.")
+
+
+def _texte_attendu(type_recu):
+    return ("Python attendait un texte, mais a reçu %s." % nom_type(type_recu),
+            "Transforme la valeur en texte avec str()." if type_recu in ("int", "float") else
+            "Vérifie le type de la valeur avec print(type(x)).")
+
+
 REGLES_TYPE = [
+    (r"can only concatenate (list|tuple) \(not \"(\w+)\"\) to",
+     lambda r: ("Avec +, %s ne peut être assemblé%s qu'avec %s, pas avec %s."
+                % (nom_type(r.group(1)), "e" if r.group(1) == "list" else "",
+                   "une autre liste" if r.group(1) == "list" else "un autre tuple", nom_type(r.group(2))),
+                AJOUTER_LISTE if r.group(1) == "list" else "Pour un seul élément, écris (valeur,) avec une virgule.")),
+    (r"sequence item (\d+): expected str instance, (\w+) found",
+     lambda r: ("join ne peut assembler que des textes, mais la liste contient %s." % nom_type(r.group(2)),
+                "Transforme d'abord chaque élément en texte : \", \".join(str(x) for x in liste)")),
+    (r"'in <string>' requires string as left operand, not (\w+)",
+     lambda r: ("On ne peut pas chercher %s dans un texte." % nom_type(r.group(1)),
+                "Transforme la valeur cherchée en texte : if str(n) in texte:")),
+    (r"must be real number, not (\w+)",
+     lambda r: ("Python attendait un nombre, mais a reçu %s." % nom_type(r.group(1)),
+                _conseil_input(["int", r.group(1)]))),
+    (r"(int|float)\(\) argument must be .*, not '(\w+)'", _pas_convertible),
+    (r"bad operand type for (\w+)\(\): '(\w+)'",
+     lambda r: ("%s() ne fonctionne pas avec %s." % (r.group(1), nom_type(r.group(2))),
+                _conseil_input(["int", r.group(2)]))),
+    (r"type (\w+) doesn't define __round__ method",
+     lambda r: ("round() ne fonctionne pas avec %s." % nom_type(r.group(1)),
+                _conseil_input(["int", r.group(1)]))),
+    (r"cannot unpack non-iterable (\w+) object",
+     lambda r: ("Il y a plusieurs variables à remplir, mais une seule valeur : %s." % nom_type(r.group(1)),
+                "Vérifie que ta fonction se termine par un return avec toutes les valeurs : return a, b"
+                if r.group(1) == "NoneType" else
+                "Il faut autant de valeurs que de variables : a, b = 1, 2")),
+    (r"exceptions must derive from BaseException",
+     lambda r: ("raise doit être suivi d'une erreur, pas d'un texte ou d'une autre valeur.",
+                "Écris par exemple : raise ValueError(\"Le nombre doit être positif\")")),
+    (r"([\w.<>]+)\(\) got multiple values for argument '(\w+)'",
+     lambda r: ("Le paramètre « %s » de « %s » reçoit deux valeurs." % (r.group(2), _nom_fonction(r.group(1))),
+                "Il est déjà rempli par une des premières valeurs de l'appel : donne-le une seule fois.")),
+    (r"(sep|end) must be None or a string, not (\w+)",
+     lambda r: ("Dans print(), %s doit être un texte, pas %s." % (r.group(1), nom_type(r.group(2))),
+                "Mets la valeur entre guillemets : %s=\" \"" % r.group(1))),
+    (r"write\(\) argument must be str, not (\w+)",
+     lambda r: ("On ne peut écrire que du texte dans un fichier, pas %s." % nom_type(r.group(1)),
+                "Transforme la valeur en texte : fichier.write(str(x))")),
+    (r"(?:argument \d+|first arg|argument) must be str(?: or a tuple of str)?, not (\w+)",
+     lambda r: _texte_attendu(r.group(1))),
+    (r"^must be str or None, not (\w+)", lambda r: _texte_attendu(r.group(1))),
+    (r"'(\w+)' object doesn't support item deletion",
+     lambda r: ("On ne peut pas supprimer un élément %s." % _de(nom_type(r.group(1))),
+                "Utilise une liste [ ] si tu dois supprimer des éléments." if r.group(1) == "tuple" else
+                "Crée un nouveau texte, par exemple avec replace()." if r.group(1) == "str" else None)),
+    (r"ord\(\) expected",
+     lambda r: ("ord() attend un texte d'une seule lettre.", "Écris par exemple : ord(\"a\")")),
+    (r"slice indices must be integers",
+     lambda r: ("Dans liste[debut:fin], le début et la fin doivent être des nombres entiers.",
+                "Utilise int(x) ou la division entière //.")),
+    (r"not all arguments converted during string formatting",
+     lambda r: ("Le signe % appliqué à un texte ne calcule pas un reste : il sert à remplir le texte.",
+                "Si le texte contient un nombre venu de input(), transforme-le avec int(). "
+                "Pour remplir un texte, utilise plutôt f\"Total : {x}\".")),
+    (r"not enough arguments for format string|format: a real number is required",
+     lambda r: ("Les valeurs données après % ne correspondent pas à ce que le texte attend.",
+                "C'est plus simple avec un texte f : f\"Total : {x}\"")),
+    (r"__init__\(\) should return None",
+     lambda r: ("La fonction __init__ d'une classe ne doit rien renvoyer.", "Supprime le return de __init__.")),
+    (r"(__\w+__) returned non-string",
+     lambda r: ("La fonction %s doit renvoyer un texte." % r.group(1), "Utilise str() : return str(self.valeur)")),
+    (r"'(\w+)' object is not an iterator",
+     lambda r: ("next() ne fonctionne pas directement avec %s." % nom_type(r.group(1)),
+                "Pour le premier élément d'une liste, écris : liste[0]")),
+    (r"'module' object is not callable",
+     lambda r: ("Tu utilises un module comme si c'était une fonction (avec des parenthèses).",
+                "Écris le nom du module, un point, puis la fonction : random.randint(1, 6)")),
     (r"can only concatenate str \(not \"(\w+)\"\) to str",
      lambda r: ("Tu essaies de coller avec + un texte et %s." % nom_type(r.group(1)),
                 "Pour afficher un nombre dans un texte, utilise str(nombre). Si le texte "
                 "contient un nombre venu de input(), transforme-le avec int() ou float().")),
     (r"unsupported operand type\(s\) for (.+?): '(\w+)' and '(\w+)'",
      lambda r: ("L'opération « %s » est impossible entre %s et %s."
-                % (r.group(1), nom_type(r.group(2)), nom_type(r.group(3))),
-                _conseil_input([r.group(2), r.group(3)]))),
+                % (r.group(1).replace(" or pow()", ""), nom_type(r.group(2)), nom_type(r.group(3))),
+                "Si ces textes contiennent des nombres, transforme-les avec int() ou float()."
+                if r.group(2) == r.group(3) == "str" else _conseil_input([r.group(2), r.group(3)]))),
     (r"bad operand type for unary (.+?): '(\w+)'",
      lambda r: ("L'opération « %s » est impossible sur %s." % (r.group(1), nom_type(r.group(2))),
                 _conseil_input([r.group(2), "int"]))),
@@ -478,10 +884,12 @@ REGLES_TYPE = [
                                                "et non des crochets [ ].",
                  "int": "Pour accéder aux chiffres d'un nombre, transforme-le d'abord en texte : str(n)[0]",
                  }.get(r.group(1), "Les crochets servent pour les textes, listes et dictionnaires."))),
-    (r"(?:'(\w+)' object is not iterable|argument of type '(\w+)' is not iterable)",
+    (r"(?:'(\w+)' object is not iterable|argument of type '(\w+)' is not (?:a container or )?iterable)",
      lambda r: ("On ne peut pas parcourir %s (avec for ou in)." % nom_type(r.group(1) or r.group(2)),
                 "Pour répéter n fois, utilise range : for i in range(n):"
                 if (r.group(1) or r.group(2)) in ("int", "float") else
+                "La valeur vaut None : une fonction sans return renvoie None."
+                if (r.group(1) or r.group(2)) == "NoneType" else
                 "for et in fonctionnent avec un texte, une liste, un range ou un dictionnaire.")),
     (r"object of type '(\w+)' has no len\(\)",
      lambda r: ("len() ne fonctionne pas avec %s." % nom_type(r.group(1)),
@@ -493,18 +901,16 @@ REGLES_TYPE = [
                 _conseil_input(["str", "int"]) if r.group(1) == "str" else
                 "Utilise int(x) ou la division entière // pour obtenir un nombre entier.")),
     (r"([\w.<>]+)\(\) takes (.+?) positional arguments? but (\d+) (?:was|were) given",
-     lambda r: ("La fonction « %s » a reçu %s valeur(s) entre parenthèses, mais en attend %s."
-                % (r.group(1), r.group(3), _arguments(r.group(2))),
-                "Compare les valeurs données lors de l'appel avec la définition de la fonction (def).")),
+     _trop_de_valeurs),
     (r"([\w.<>]+)\(\) takes no arguments",
      lambda r: ("La fonction « %s » ne prend aucune valeur entre parenthèses." % r.group(1),
                 "Appelle-la avec des parenthèses vides : %s()" % r.group(1))),
     (r"([\w.<>]+)\(\) missing (\d+) required (?:positional |keyword-only )?arguments?: (.+)",
      lambda r: ("Il manque %s valeur(s) pour appeler « %s » : %s."
-                % (r.group(2), r.group(1), r.group(3).replace(" and ", " et ")),
+                % (r.group(2), _nom_fonction(r.group(1)), r.group(3).replace(" and ", " et ")),
                 "Ajoute les valeurs manquantes entre les parenthèses lors de l'appel.")),
     (r"([\w.<>]+)\(\) got an unexpected keyword argument '(\w+)'",
-     lambda r: ("La fonction « %s » n'a pas de paramètre nommé « %s »." % (r.group(1), r.group(2)),
+     lambda r: ("La fonction « %s » n'a pas de paramètre nommé « %s »." % (_nom_fonction(r.group(1)), r.group(2)),
                 "Vérifie l'orthographe du nom du paramètre.")),
     (r"(\w+)(?:\(\))? expected (at most |at least )?(\d+) arguments?, got (\d+)",
      lambda r: ("« %s » accepte %s%s valeur(s), mais en a reçu %s."
@@ -539,13 +945,14 @@ REGLES_TYPE = [
      lambda r: ("Entre les crochets d'un texte, il faut un nombre entier.",
                 "Les lettres d'un texte sont numérotées 0, 1, 2...")),
     (r"'(\w+)' object does not support item assignment",
-     lambda r: ("On ne peut pas modifier un élément de %s." % nom_type(r.group(1)),
+     lambda r: ("On ne peut pas modifier un élément %s." % _de(nom_type(r.group(1))),
                 {"str": "Un texte ne peut pas être modifié lettre par lettre : crée un nouveau texte.",
-                 "tuple": "Un tuple ne peut pas être modifié : utilise une liste [ ] à la place."}
+                 "tuple": "Un tuple ne peut pas être modifié : utilise une liste [ ] à la place.",
+                 "NoneType": "La valeur vaut None : une fonction sans return renvoie None."}
                 .get(r.group(1)))),
     (r"unhashable type: '(\w+)'",
      lambda r: ("%s ne peut pas servir de clé de dictionnaire ni être mis dans un ensemble."
-                % nom_type(r.group(1)).capitalize(),
+                % _majuscule(nom_type(r.group(1))),
                 "Utilise un tuple ( ) à la place d'une liste.")),
 ]
 
@@ -561,13 +968,18 @@ REGLES_VALEUR = [
                 "Écris un point et non une virgule : 3.5 et non 3,5." if "," in r.group(1) else
                 "Tu as validé sans rien écrire : il faut taper un nombre." if r.group(1) in ("''", '""') else
                 "Vérifie que c'est bien un nombre, sans lettres ni espaces.")),
-    (r"math domain error",
+    (r"factorial\(\) not defined for negative",
+     lambda r: ("La factorielle d'un nombre négatif n'existe pas.", "Vérifie que le nombre est positif ou nul.")),
+    (r"math domain error|expected a (?:nonnegative|positive) input|expected a number in range",
      lambda r: ("Calcul mathématique impossible.",
                 "Par exemple : la racine carrée d'un nombre négatif, ou le logarithme de 0 "
                 "ou d'un nombre négatif.")),
     (r"list\.remove\(x\): x not in list",
      lambda r: ("L'élément que tu veux retirer n'est pas dans la liste.",
                 "Vérifie d'abord qu'il y est : if x in liste:")),
+    (r"(list|tuple)\.index\(x\): x not in",
+     lambda r: ("La valeur cherchée n'est pas dans %s." % {"list": "la liste", "tuple": "le tuple"}[r.group(1)],
+                "Vérifie d'abord qu'elle y est : if x in liste:")),
     (r"(.+) is not in list",
      lambda r: ("La valeur %s n'est pas dans la liste." % r.group(1),
                 "Vérifie d'abord qu'elle y est : if x in liste:")),
@@ -580,6 +992,57 @@ REGLES_VALEUR = [
     (r"not enough values to unpack \(expected (\d+), got (\d+)\)",
      lambda r: ("Il y a %s variable(s) mais seulement %s valeur(s)." % r.groups(),
                 "Il faut autant de variables à gauche du = que de valeurs à droite.")),
+    (r"not enough values to unpack",
+     lambda r: ("Il n'y a pas assez de valeurs pour remplir toutes les variables.",
+                "Il faut autant de variables à gauche du = que de valeurs à droite.")),
+    (r"empty separator",
+     lambda r: ("split() ne peut pas couper un texte avec un séparateur vide.",
+                "Pour obtenir la liste des lettres, écris : list(texte)")),
+    (r"range\(\) arg 3 must not be zero|slice step cannot be zero",
+     lambda r: ("Le pas (le troisième nombre) ne peut pas être 0.",
+                "Utilise 1 pour avancer, ou -1 pour reculer.")),
+    (r"Sample larger than population",
+     lambda r: ("Tu demandes plus d'éléments au hasard que la liste n'en contient.",
+                "Vérifie la taille de la liste avec len().")),
+    (r"^month must be in", lambda r: ("Ce mois n'existe pas.", "Le mois va de 1 à 12. L'ordre est : année, mois, jour.")),
+    (r"^day .*(?:must be in|out of range)",
+     lambda r: ("Ce jour n'existe pas dans ce mois.", "Vérifie le jour. L'ordre est : année, mois, jour.")),
+    (r"^(hour|minute|second) must be in",
+     lambda r: ("Cette heure n'existe pas.", "Les heures vont de 0 à 23, les minutes et secondes de 0 à 59.")),
+    (r"time data (.+) does not match format (.+)",
+     lambda r: ("La date %s n'est pas écrite selon le modèle %s." % r.groups(),
+                "Par exemple, le modèle \"%d/%m/%Y\" correspond à 25/12/2026.")),
+    (r"sleep length must be non-negative",
+     lambda r: ("La durée d'une pause ne peut pas être négative.", "Donne un nombre de secondes positif.")),
+    (r"requires at least (?:one|two|\d+) data points?|no (?:median|mode) for empty data",
+     lambda r: ("La liste ne contient pas assez de valeurs pour ce calcul.",
+                "Vérifie que la liste n'est pas vide avant : if len(liste) > 0:")),
+    (r"Unknown format code '(.)' for object of type '(\w+)'",
+     lambda r: ("Le format « %s » ne fonctionne pas avec %s." % (r.group(1), nom_type(r.group(2))),
+                "Transforme d'abord le texte en nombre avec int() ou float()." if r.group(2) == "str" else
+                "Pour deux chiffres après la virgule, écris : f\"{x:.2f}\"")),
+    (r"Single '([{}])' encountered in format string",
+     lambda r: ("Une accolade %s est seule dans ce texte." % r.group(1),
+                "Les accolades vont par deux : \"Bonjour {}\".format(prenom)")),
+    (r"invalid mode: (.+)",
+     lambda r: ("Le mode d'ouverture %s n'existe pas." % r.group(1),
+                "Utilise \"r\" pour lire, \"w\" pour écrire (efface le contenu) ou \"a\" pour ajouter à la fin.")),
+    (r"I/O operation on closed file",
+     lambda r: ("Le fichier est déjà fermé.",
+                "Lis ou écris avant close(), ou à l'intérieur du bloc with open(...).")),
+    (r"^not readable", lambda r: ("Ce fichier est ouvert pour écrire, pas pour lire.",
+                                  "Ouvre-le en lecture : open(\"fichier.txt\", \"r\")")),
+    (r"^not writable", lambda r: ("Ce fichier est ouvert pour lire, pas pour écrire.",
+                                  "Ouvre-le en écriture : open(\"fichier.txt\", \"w\") efface son contenu, "
+                                  "\"a\" ajoute à la fin.")),
+    (r"chr\(\) arg not in range", lambda r: ("Aucun caractère ne correspond à ce nombre.",
+                                            "Les lettres de a à z vont de chr(97) à chr(122).")),
+    (r"Exceeds the limit \((\d+) digits\)",
+     lambda r: ("Ce nombre a plus de %s chiffres : Python refuse de le convertir." % r.group(1),
+                "Vérifie ton calcul : une puissance ou une boucle donne peut-être un nombre immense.")),
+    (r"^(?:Expecting|Extra data|Unterminated string|Invalid control|Illegal trailing)",
+     lambda r: ("Ce texte n'est pas du JSON correct.",
+                "En JSON, les textes et les clés s'écrivent avec des guillemets doubles : {\"nom\": \"Léa\"}")),
     (r"empty range",
      lambda r: ("Le tirage au hasard est impossible : l'intervalle est vide.",
                 "Dans randint(a, b), a doit être plus petit ou égal à b.")),
@@ -687,19 +1150,74 @@ def _operation_texte_nombre(cadre, code):
     return None
 
 
+def _remplissage(exc, cadre):
+    """« a, b = ... » ou « for a, b in ... » : conseil selon ce qu'il y a sur la ligne."""
+    if "unpack" not in str(exc):
+        return None
+    code = _ligne(cadre)
+    r = re.match(r"for\s+\w+\s*,\s*\w+\s+in\s+(\w+)\s*:", code)
+    if r and isinstance(_valeur_simple(ast.Name(id=r.group(1)), cadre), dict):
+        return ("Parcourir un dictionnaire donne seulement ses clés, pas ses valeurs.",
+                "Pour avoir les deux, écris : for cle, valeur in %s.items():" % r.group(1))
+    if re.search(r"=\s*input\(", code) and "split" not in code:
+        return ("input() donne un seul texte : il ne remplit pas plusieurs variables.",
+                "Utilise un input() par variable, ou coupe le texte aux espaces : a, b = input().split()")
+    return None
+
+
+def _virgule_decimale(cadre):
+    """« x = 1,5 » crée deux valeurs (un tuple) : l'erreur n'arrive que plus tard, au premier calcul."""
+    code = _ligne(cadre)
+    r = re.search(r"[-+*/=]=?\s*-?(\d+),(\d+)\s*(?:#.*)?$", _sans_textes(code))
+    if r:
+        return ("%s,%s n'est pas un nombre : avec une virgule, Python crée deux valeurs." % r.groups(),
+                "Écris un point : %s.%s" % r.groups())
+    if cadre is None:
+        return None
+    for nom in re.findall(r"[^\W\d]\w*", _sans_textes(code)):
+        if not isinstance(_valeur_simple(ast.Name(id=nom), cadre), tuple):
+            continue
+        motif = re.compile(r"\s*%s\s*=\s*(-?\d+),(\d+)\s*(?:#.*)?$" % re.escape(nom))
+        for numero, ligne in enumerate(linecache.getlines(cadre.f_code.co_filename), start=1):
+            r = motif.match(ligne)
+            if r:
+                return ("« %s » n'est pas un nombre : écrit avec une virgule, %s,%s crée deux valeurs."
+                        % ((nom,) + r.groups()),
+                        "Écris un point, ligne %d : %s = %s.%s" % ((numero, nom) + r.groups()))
+    return None
+
+
 def _type(exc, cadre, dossier):
     msg = str(exc)
+    if "tuple" in msg:
+        virgule = _virgule_decimale(cadre)
+        if virgule:
+            return virgule
+    remplissage = _remplissage(exc, cadre)
+    if remplissage:
+        return remplissage
     if cadre is not None and ("concatenate str" in msg or "unsupported operand" in msg
                               or "not supported between" in msg):
         code = linecache.getline(cadre.f_code.co_filename, cadre.f_lineno)
         analyse = _operation_texte_nombre(cadre, code)
         if analyse:
             return analyse
+    r = re.search(r"'(int|float)' (?:object )?is not (?:a container or )?iterable", msg)
+    code = _ligne(cadre)
+    if r and code and not re.match(r"for\b.*\bin\s+[\w.]+\s*:", code):
+        if re.search(r"\bin\b", code) and "for" not in code:
+            return ("« in » ne peut pas chercher dans %s." % nom_type(r.group(1)),
+                    "in fonctionne avec un texte, une liste ou un dictionnaire : if x in [1, 2, 3]:")
+        return ("Python attendait une liste (ou un texte), mais a reçu %s." % nom_type(r.group(1)),
+                "Mets les valeurs dans une liste, par exemple : max([3, 5])")
     return _par_regles(REGLES_TYPE, exc,
                        lambda msg: "Une opération a été faite avec une valeur du mauvais type (%s)." % msg)
 
 
 def _valeur(exc, cadre, dossier):
+    remplissage = _remplissage(exc, cadre)
+    if remplissage:
+        return remplissage
     expl, conseil = _par_regles(REGLES_VALEUR, exc,
                                 lambda msg: "Une valeur n'est pas correcte pour cette opération : %s" % msg)
     if conseil == _conseil_input([]):
@@ -709,20 +1227,38 @@ def _valeur(exc, cadre, dossier):
 
 def _indice(exc, cadre, dossier):
     msg = str(exc)
-    if "assignment index out of range" in msg:
+    if "Cannot choose from an empty sequence" in msg:
+        return ("Impossible de choisir au hasard : la liste est vide.",
+                "Vérifie que la liste contient des éléments avant : if len(liste) > 0:")
+    if "Replacement index" in msg:
+        return ("Le texte contient plus d'accolades {} que de valeurs données à format().",
+                "Donne une valeur par accolade, ou utilise un texte f : f\"Bonjour {prenom}\"")
+    if "pop index out of range" in msg:
+        return ("Tu veux retirer un élément qui n'existe pas : le numéro donné à pop() est trop grand.",
+                "Les numéros commencent à 0. Pour retirer le dernier élément, écris : liste.pop()")
+    if "assignment index out of range" in msg and not _ligne(cadre).startswith("del"):
         return ("On ne peut pas ajouter un élément en écrivant liste[i] = ... après la fin de la liste.",
                 "Pour ajouter un élément à la fin d'une liste, utilise liste.append(valeur).")
-    if "pop from empty" in msg:
+    if "pop from" in msg:
         return ("Impossible de retirer un élément : la liste est vide.",
                 "Vérifie que la liste n'est pas vide avant : if len(liste) > 0:")
-    quoi = "lettre" if "string" in msg else "élément"
-    return ("Tu demandes un %s qui n'existe pas : le numéro entre crochets (l'indice) est trop grand." % quoi,
+    quoi = "une lettre" if "string" in msg else "un élément"
+    return ("Tu demandes %s qui n'existe pas : le numéro entre crochets (l'indice) est en dehors des limites." % quoi,
             "Les indices commencent à 0 : une liste de 5 éléments va de l'indice 0 à l'indice 4. "
             "Utilise len() pour connaître la taille.")
 
 
 def _cle(exc, cadre, dossier):
     cle = repr(exc.args[0]) if exc.args else "?"
+    code = _ligne(cadre)
+    if "empty set" in cle or "dictionary is empty" in cle:
+        return ("Impossible de retirer un élément : il n'y en a plus.",
+                "Vérifie avant qu'il reste des éléments, avec len().")
+    if ".remove(" in code:
+        return ("L'élément %s n'est pas dans l'ensemble." % cle, "Vérifie d'abord qu'il y est : if x in ensemble:")
+    if ".format(" in code:
+        return ("Le texte contient {%s}, mais format() n'a pas reçu cette valeur." % exc.args[0],
+                "Utilise plutôt un texte f : f\"Bonjour {prenom}\"")
     return ("La clé %s n'existe pas dans le dictionnaire." % cle,
             "Vérifie l'orthographe (majuscules comprises), ou teste d'abord : if cle in dico:")
 
@@ -750,6 +1286,11 @@ def _permission(exc, cadre, dossier):
 
 
 def _systeme(exc, cadre, dossier):
+    if isinstance(exc, IsADirectoryError):
+        return ("« %s » est un dossier, pas un fichier." % (exc.filename or "?"),
+                "Ajoute le nom du fichier, par exemple : \"dossier/donnees.txt\"")
+    if isinstance(exc, FileExistsError):
+        return ("« %s » existe déjà." % (exc.filename or "?"), "Choisis un autre nom, ou vérifie avant avec os.path.exists().")
     return "Erreur liée à un fichier ou au système : %s" % exc, None
 
 
@@ -777,6 +1318,47 @@ def _memoire(exc, cadre, dossier):
             "Une boucle crée peut-être une liste qui grandit sans fin.")
 
 
+def _execution(exc, cadre, dossier):
+    msg = str(exc)
+    if "changed size during iteration" in msg or "changed during iteration" in msg:
+        quoi = "L'ensemble" if msg.startswith("Set") else "Le dictionnaire"
+        return ("%s a été modifié pendant que la boucle for le parcourt." % quoi,
+                "Parcours une copie : for x in list(...):")
+    if "No active exception" in msg:
+        return ("raise est utilisé seul, alors qu'aucune erreur n'est en cours.",
+                "Écris par exemple : raise ValueError(\"message\")")
+    return msg or "Le programme s'est arrêté pendant l'exécution.", None
+
+
+def _pas_ecrit(exc, cadre, dossier):
+    return ("Cette partie du programme n'est pas encore écrite%s." % (" : %s" % exc if str(exc) else ""),
+            "Remplace raise NotImplementedError par le vrai code.")
+
+
+def _plus_rien(exc, cadre, dossier):
+    return ("next() ne trouve plus aucun élément à lire.", "Une boucle for s'arrête toute seule à la fin.")
+
+
+def _autre(exc, cadre, dossier):
+    """Erreurs propres à un module (turtle, tkinter), et tout le reste."""
+    msg, nom = str(exc), type(exc).__name__
+    if nom == "TurtleGraphicsError":
+        r = re.search(r"bad color string: (.*)", msg)
+        if r:
+            anglais = COULEURS.get(r.group(1).strip().lower())
+            return ("turtle ne connaît pas la couleur « %s »." % r.group(1),
+                    "Les couleurs s'écrivent en anglais : \"%s\"" % anglais if anglais else
+                    "Les couleurs s'écrivent en anglais : \"red\", \"blue\", \"green\", \"yellow\"...")
+        if "bad color" in msg:
+            return ("turtle ne comprend pas cette couleur.",
+                    "Pour utiliser des nombres de 0 à 255, écris d'abord : turtle.colormode(255)")
+        r = re.search(r"no shape named (.*)", msg, re.I)
+        if r:
+            return ("turtle ne connaît pas la forme « %s »." % r.group(1),
+                    "Formes possibles : \"arrow\", \"turtle\", \"circle\", \"square\", \"triangle\", \"classic\".")
+    return msg or "Le programme s'est arrêté sur une erreur « %s »." % nom, None
+
+
 EXPLICATIONS = [
     (UnboundLocalError, _locale_sans_valeur),
     (NameError, _nom_inconnu),
@@ -797,6 +1379,10 @@ EXPLICATIONS = [
     (AssertionError, _assertion),
     (EOFError, _fin_saisie),
     (MemoryError, _memoire),
+    (StopIteration, _plus_rien),
+    (NotImplementedError, _pas_ecrit),
+    (RuntimeError, _execution),
+    (Exception, _autre),
 ]
 
 
@@ -877,7 +1463,13 @@ def expliquer(exc, fichier_principal):
         if cadre is not None and cadre.f_code.co_name not in ("<module>",):
             fonction = cadre.f_code.co_name
         explication, conseil = "%s" % exc, None
-        for classe, fabrique in EXPLICATIONS:
+        # L'élève a écrit lui-même « raise ValueError("...") » : on montre simplement son message.
+        volontaire = bool(str(exc)) and re.match(
+            r"raise\s+%s\b" % re.escape(type(exc).__name__), (code or "").strip()) \
+            and not isinstance(exc, NotImplementedError)
+        if volontaire:
+            explication = "Le programme a signalé lui-même une erreur (raise) : %s" % exc
+        for classe, fabrique in [] if volontaire else EXPLICATIONS:
             if isinstance(exc, classe):
                 explication, conseil = fabrique(exc, cadre, dossier)
                 break

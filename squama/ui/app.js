@@ -12,7 +12,7 @@ const {
   history, defaultKeymap, historyKeymap, indentWithTab, indentOnInput, bracketMatching, indentUnit,
   syntaxHighlighting, HighlightStyle, syntaxTree, autocompletion, completionKeymap, closeBrackets,
   closeBracketsKeymap, searchKeymap, highlightSelectionMatches, setDiagnostics, lintGutter, python, tags: t,
-  lineComment, lineUncomment, toggleComment, undo, redo, undoDepth, redoDepth,
+  lineComment, lineUncomment, toggleComment, undo, redo, undoDepth, redoDepth, hoverTooltip,
 } = CM;
 
 let api = null;          // pont vers Python (pywebview.api)
@@ -235,6 +235,13 @@ const themeEditeur = EditorView.theme({
   ".cm-ligne-erreur": { backgroundColor: "var(--ligne-erreur)" },
   ".cm-lintRange-error": { backgroundImage: "none", textDecoration: "underline wavy var(--danger)", textUnderlineOffset: "4px" },
   ".cm-gutter-lint": { width: "14px" },
+  ".cm-virgule": { textDecoration: "underline wavy var(--attention)", textUnderlineOffset: "4px" },
+  ".cm-bulle-virgule": { padding: "8px 12px", fontFamily: "var(--police-ui)", fontSize: "13px", maxWidth: "320px", borderLeft: "3px solid var(--attention)" },
+  ".cm-bulle-virgule button": {
+    display: "block", marginTop: "6px", padding: "0", border: "none", background: "none", font: "inherit",
+    fontSize: "12px", color: "var(--texte-doux)", cursor: "pointer",
+  },
+  ".cm-bulle-virgule button:hover": { color: "var(--texte)", textDecoration: "underline" },
   ".cm-lint-marker-error": { content: "none" },
   ".cm-tooltip": {
     backgroundColor: "var(--fond-dialogue)", color: "var(--texte)", border: "1px solid var(--bordure)",
@@ -307,6 +314,62 @@ const champErreur = StateField.define({
   },
   provide: (f) => EditorView.decorations.from(f),
 });
+
+/* Virgule décimale : « x = 1,5 » n'est pas une erreur pour Python (il crée deux valeurs, 1 et 5),
+   le programme ne signalerait donc rien. Le nombre est souligné en orange, et l'explication est
+   dans une infobulle : jamais de message dans le code lui-même.
+   Seulement sans espace et pour une seule variable : « x = 1, 5 » et « a, b = 1,5 » sont voulus. */
+function virgulesDecimales(etat) {
+  if (reglages.signaler_virgules === false) return Decoration.none;
+  const decos = [];
+  syntaxTree(etat).iterate({
+    enter(n) {
+      if (n.name !== "AssignStatement" && n.name !== "UpdateStatement") return;
+      const virgules = n.node.getChildren(",");
+      if (virgules.length !== 1) return;
+      const { from, to } = virgules[0];
+      const ligne = etat.doc.lineAt(from);
+      const avant = ligne.text.slice(0, from - ligne.from).match(/(?:^|[^\w.])(\d+)$/);
+      const apres = ligne.text.slice(to - ligne.from).match(/^(\d+)(?![\w.])/);
+      if (!avant || !apres) return;
+      decos.push(Decoration.mark({ class: "cm-virgule" }).range(from - avant[1].length, to + apres[1].length));
+    },
+  });
+  return Decoration.set(decos, true);
+}
+const revoirVirgules = StateEffect.define();
+const champVirgules = StateField.define({
+  create: virgulesDecimales,
+  // L'analyse du programme peut se terminer après la frappe : on compare aussi l'arbre.
+  update: (decos, tr) =>
+    (tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState) || tr.effects.some((e) => e.is(revoirVirgules))
+      ? virgulesDecimales(tr.state) : decos),
+  provide: (champ) => EditorView.decorations.from(champ),
+});
+
+const bulleVirgule = hoverTooltip((v, pos) => {
+  let bulle = null;
+  v.state.field(champVirgules).between(pos, pos, (from, to) => {
+    const texte = v.state.sliceDoc(from, to);
+    bulle = {
+      pos: from, end: to, above: true,
+      create() {
+        const dom = creer("div", "cm-bulle-virgule",
+                          `Avec une virgule, Python crée deux valeurs. Pour un nombre, écris ${texte.replace(",", ".")}`);
+        const bouton = creer("button", "", "Ne plus signaler");
+        bouton.type = "button";
+        bouton.onclick = () => {
+          changerReglages({ signaler_virgules: false }, { appliquer: false });
+          for (const o of onglets) modifierOnglet(o, { effects: revoirVirgules.of(null) });
+          vue.focus();
+        };
+        dom.append(bouton);
+        return { dom };
+      },
+    };
+  });
+  return bulle;
+}, { hideOn: (tr) => tr.docChanged || tr.effects.some((e) => e.is(revoirVirgules)) });
 
 /* Auto-complétion : mots-clés, fonctions de Python, noms du fichier, contenu des modules. */
 function typeNom(nom) {
@@ -441,6 +504,8 @@ function creerEditeur() {
     syntaxHighlighting(styleSyntaxe),
     lintGutter(),
     champErreur,
+    champVirgules,
+    bulleVirgule,
     phrases,
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap,
                ...completionKeymap, indentWithTab,

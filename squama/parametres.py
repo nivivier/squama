@@ -22,6 +22,7 @@ DEFAUTS = {
     "disposition_fichiers": "onglets",  # "onglets" (en haut de l'éditeur) ou "colonne" (à gauche)
     "largeur_fichiers": 170,  # largeur de la colonne des fichiers, en pixels
     "theme": "auto",  # "auto" (comme le système), "clair", "sombre", "fantaisie" ou "squama"
+    "signaler_virgules": True,  # souligner « x = 1,5 » (désactivé par « Ne plus signaler »)
     "dernier_dossier": "",
     "verifier_mises_a_jour": True,  # une fois par jour, voir mises_a_jour.py
     "date_verification": "",  # jour de la dernière vérification réussie (AAAA-MM-JJ)
@@ -35,6 +36,7 @@ CHOIX = {
     "disposition_fichiers": ("onglets", "colonne"),
     "theme": ("auto", "clair", "sombre", "fantaisie", "squama"),
     "verifier_mises_a_jour": (True, False),
+    "signaler_virgules": (True, False),
 }
 # Taille maximale d'un fichier ouvert (octets) : bien plus qu'un programme d'élève.
 # Seule source : la version web la reçoit aussi (infos-python.json).
