@@ -70,6 +70,20 @@ L'adresse du dossier ouvre directement Squama.
 - Le site doit être servi en **HTTPS** (ou `localhost`).
 - Premier chargement : environ 14 Mo (Python), ensuite gardé en cache par le navigateur.
 
+**Intégrer Squama dans une autre page** (cours en ligne, blog…) : le dossier `e/` n'affiche que l'éditeur,
+le bouton Exécuter / Arrêter et la console.
+
+```html
+<iframe src="https://web.squama.app/e/#code=print(%22Bonjour%22)" title="Éditeur Python Squama"
+        width="100%" height="420" style="border: 1px solid #ccc; border-radius: 8px" loading="lazy"></iframe>
+```
+
+- `#code=…` (facultatif) : le programme de départ, encodé avec `encodeURIComponent`.
+- Python n'est chargé qu'au premier clic dans l'éditeur. Rien n'est enregistré : recharger la page
+  remet le programme de départ.
+- `input()` y passe par `sw.js`, car un navigateur n'isole pas une page affichée dans un autre site.
+- Sur un autre hébergement, c'est aussi l'adresse de Squama suivie de `e/`.
+
 **Différences avec l'application** :
 
 - pas de `turtle` ni de `tkinter` (un message l'explique à l'élève) ;

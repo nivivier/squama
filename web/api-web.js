@@ -9,17 +9,23 @@
  * Chaque onglet de l'interface désigne son fichier par une « référence » : ici une
  * clé (« f1 », « f2 »…) qui renvoie à la poignée du fichier donnée par le navigateur
  * (Chrome, Edge). Sans poignée (Firefox, Safari), la référence est null.
+ *
+ * Page intégrée dans un autre site (e/index.html, classe « integre ») : rien n'est gardé dans
+ * le navigateur, Python ne se charge que quand on s'en sert, et le programme de départ peut
+ * être donné dans l'adresse (…/e/#code=…).
  */
 "use strict";
 
 (function () {
-  const INFOS_URL = "infos-python.json";
+  const RACINE = new URL(".", document.currentScript.src).href;  // la page intégrée est dans e/
+  const INFOS_URL = RACINE + "infos-python.json";
   const DOSSIER_ELEVE = "/home/pyodide/eleve/";
   const CLE_REGLAGES = "squama.reglages";
   const CLE_BROUILLON = "squama.brouillon";
   const CLE_MISE_A_JOUR = "squama.mise_a_jour";  // {date, derniere} : une vérification par jour
   const DELAI_ARRET_FORCE = 1500; // ms avant de couper le worker si Python ne s'arrête pas
 
+  const integre = document.body.classList.contains("integre");
   const partageOk = typeof SharedArrayBuffer !== "undefined" && self.crossOriginIsolated;
   let regles = null;    // défauts, choix et bornes des réglages (parametres.py, via infos-python.json)
   let infosSite = null; // infos-python.json : version de cette page, adresse de la dernière version…
@@ -33,9 +39,9 @@
   // Le navigateur n'accepte la mémoire partagée que si la page est « isolée ».
   // Le fichier .htaccess s'en charge ; sinon, un service worker (sw.js) le fait.
   async function isoler() {
-    if (partageOk || !window.isSecureContext || !("serviceWorker" in navigator)) return true;
+    if (integre || partageOk || !window.isSecureContext || !("serviceWorker" in navigator)) return true;
     try {
-      await navigator.serviceWorker.register("sw.js");
+      await navigator.serviceWorker.register(RACINE + "sw.js");
       await navigator.serviceWorker.ready; // actif : il s'appliquera après le rechargement
       if (!navigator.serviceWorker.controller && !sessionStorage.getItem("squama.recharge")) {
         sessionStorage.setItem("squama.recharge", "1");
@@ -46,6 +52,55 @@
       console.warn("Service worker indisponible :", e);
     }
     return true;
+  }
+
+  /* ---------------- input() dans une page intégrée (voir sw.js) ---------------- */
+  // Un navigateur n'isole pas une page affichée dans un autre site : pas de mémoire partagée.
+  let canal = null;              // null : pas utilisé (mémoire partagée) ou pas possible
+  let idPage = null;             // change avec chaque worker : pas de réponse à un ancien programme
+  let reponses = [];             // lignes tapées, pas encore demandées par le programme
+  let question = null;           // question en attente d'une réponse
+  let derniere = { question: null, contenu: null };  // redonnée si la question est reposée
+  let attendSaisie = false;
+
+  async function ouvrirCanal() {
+    if (partageOk) return;
+    try {
+      const sw = navigator.serviceWorker;
+      const suivi = new Promise((ok) => { sw.addEventListener("controllerchange", ok, { once: true }); setTimeout(ok, 3000); });
+      await sw.register(RACINE + "sw.js", { updateViaCache: "none" });
+      const { active } = await sw.ready;
+      if (!sw.controller) {
+        active.postMessage("suivre");
+        await suivi;
+      }
+      const c = new BroadcastChannel("squama-saisie");
+      c.onmessage = ({ data }) => {
+        if (!data.question || !data.question.startsWith(idPage + "-")) return;
+        question = data.question;
+        repondre();
+      };
+      canal = c;
+    } catch (e) {  // stockage interdit dans les pages intégrées (réglage du navigateur)
+      console.warn("input() indisponible dans cette page :", e);
+    }
+  }
+
+  function repondre() {
+    if (!canal || !question) return;
+    if (question !== derniere.question) {
+      if (!arrete && !reponses.length) return;
+      derniere = { question, contenu: arrete ? { arret: true } : { ligne: reponses.shift() } };
+      attendSaisie = false;
+    }
+    canal.postMessage({ reponseA: question, contenu: derniere.contenu });
+    question = null;
+  }
+
+  // Page intégrée : Python (14 Mo) se charge au premier clic dans la page, pas avant.
+  let preparation = null;
+  function preparer() {
+    if (!preparation) preparation = ouvrirCanal().then(creerWorker);
   }
 
   /* ---------------- Exécution ---------------- */
@@ -71,10 +126,12 @@
       donnees = new Uint8Array(partage.donnees);
       interruption = new Uint8Array(partage.interruption);
     }
-    worker = new Worker("worker.js", { type: "module" });
+    worker = new Worker(RACINE + "worker.js", { type: "module" });
     worker.onmessage = (e) => recevoirDuWorker(e.data);
     worker.onerror = (e) => echec(e.message || "un fichier du site n'a pas pu être chargé");
-    worker.postMessage({ type: "init", partage });
+    idPage = Math.random().toString(36).slice(2);
+    question = null;
+    worker.postMessage({ type: "init", partage, page: canal ? idPage : null });
   }
 
   function envoyerALInterface(evenements) {
@@ -83,7 +140,9 @@
 
   function texteEtat(texte) {
     const etat = document.getElementById("etat");
-    if (etat && !etat.hidden) etat.textContent = texte;
+    if (!etat || etat.hidden) return;
+    etat.textContent = texte;
+    etat.classList.toggle("chargement", !pret);
   }
 
   function finir(code) {
@@ -131,8 +190,15 @@
       if (m.numero !== numero) return;
       envoyerALInterface([["fichiers", Object.entries(m.fichiers).map(
         ([nom, contenu]) => ({ nom, ref: refsExecutees[nom], contenu }))]]);
+    } else if (m.type === "attente") {
+      attendSaisie = m.numero === numero && !reponses.length;
     } else if (m.type === "sansSaisie") {
       if (m.numero !== numero) return;
+      if (integre) {
+        envoyerALInterface([["texte", "\n[input() ne peut pas fonctionner dans cette page : le navigateur l'empêche. "
+          + "Ouvre Squama en entier pour lancer ce programme : " + RACINE + "]\n"]]);
+        return;
+      }
       envoyerALInterface([["texte",
         "\n[input() ne peut pas fonctionner ici : le site n'est pas réglé pour (fichier .htaccess de Squama) "
         + "ou le navigateur est trop ancien. Le programme s'arrête.]\n"]]);
@@ -160,6 +226,9 @@
   function lancer(demande) {
     occupe = true;
     demande.numero = numeroWorker = numero;
+    reponses = [];
+    question = null;
+    attendSaisie = false;
     if (controle) {
       Atomics.store(controle, 0, 0);
       Atomics.store(controle, 2, 0);
@@ -307,6 +376,12 @@
     return "linux";
   }
 
+  /* …/e/#code=print(%22Bonjour%22) : après le #, le programme n'est pas envoyé au serveur. */
+  function programmeDeLAdresse() {
+    const m = location.hash.match(/^#code=(.*)$/);
+    try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; }  // mal encodé
+  }
+
   /* ---------------- L'API vue par l'interface ---------------- */
   const api = {
     async demarrer() {
@@ -314,6 +389,16 @@
       const infos = await (await fetch(INFOS_URL, { cache: "no-cache" })).json(); // revérifié : jamais une ancienne version
       regles = infos.reglages;
       infosSite = infos;
+      if (integre) {
+        // Aucun réglage ni brouillon : chaque affichage repart du programme donné par la page.
+        reglages = valider({});
+        for (const type of ["pointerdown", "keydown", "focusin"]) addEventListener(type, preparer, { once: true, capture: true });
+        const code = programmeDeLAdresse();
+        return Object.assign(infos, {
+          reglages, integre, plateforme: plateforme(),
+          onglets: code ? [{ nom: "programme.py", contenu: nettoyer(code, "programme.py"), ref: null }] : [],
+        });
+      }
       reglages = lireReglages();
       creerWorker();
       setInterval(sauverBrouillon, 3000);
@@ -419,6 +504,7 @@
       numero++;
       enCours = true;
       arrete = false;
+      if (integre) preparer();
       if (pret && !occupe) lancer(demande);
       else if (erreurChargement) {
         setTimeout(() => { envoyerALInterface([["texte", messageEchec()]]); finir(1); }, 0);
@@ -426,11 +512,12 @@
         enAttente = demande;  // Python se charge, ou l'ancien programme s'arrête
         if (!pret) setTimeout(() => { if (enAttente !== null) texteEtat("Chargement de Python…"); }, 0);
       }
-      sauverBrouillon();
+      if (!integre) sauverBrouillon();
       return { nom: nom || "sans titre", enregistre: false };
     },
 
     envoyer(ligne) {
+      if (canal) { reponses.push(String(ligne)); repondre(); }
       if (!controle) return;
       const octets = encodeur.encode(String(ligne)).slice(0, donnees.length);
       donnees.set(octets);
@@ -450,6 +537,9 @@
         Atomics.store(controle, 2, 0);           // débloque un print() en attente
         Atomics.notify(controle, 2);
       }
+      // Page intégrée : un input() en attente s'arrête proprement ; sinon on coupe le worker.
+      const enSaisie = !!canal && attendSaisie;
+      if (enSaisie) repondre();
       // Si Python ne répond pas (calcul dans du code non Python), on coupe le worker.
       // (Le programme suivant, s'il y en a un, attend dans enAttente et démarre ensuite.)
       const arrete_ = numeroWorker;
@@ -458,7 +548,7 @@
         worker.terminate();
         creerWorker();
         if (numero === arrete_) finir(-9);
-      }, controle ? DELAI_ARRET_FORCE : 0);
+      }, controle || enSaisie ? DELAI_ARRET_FORCE : 0);
     },
 
     /* Comme l'application : le site qui héberge cette page n'est pas forcément à jour.
@@ -484,6 +574,7 @@
 
     changer_reglages(changements) {
       reglages = valider(Object.assign({}, reglages, changements));
+      if (integre) return reglages;
       try {
         localStorage.setItem(CLE_REGLAGES, JSON.stringify(reglages));
       } catch (e) { /* stockage interdit (navigation privée…) : réglages pour cette visite seulement */ }
@@ -493,5 +584,6 @@
     quitter() {},
   };
 
+  if (integre) delete api.mise_a_jour;
   window.pywebview = { api };
 })();

@@ -8,6 +8,8 @@
  *   controle[1] : longueur de la réponse (en octets, dans « donnees »)
  *   controle[2] : nombre de paquets de texte envoyés mais pas encore affichés
  *   interruption[0] = 2 : demande à Python de s'arrêter (KeyboardInterrupt)
+ * Sans mémoire partagée, dans une page intégrée à un autre site : input() passe par le
+ * service worker (voir sw.js) ; « page » identifie alors la page dans les questions.
  */
 import { loadPyodide } from "./pyodide/pyodide.mjs";
 
@@ -18,6 +20,8 @@ const PAQUETS_EN_ATTENTE_MAX = 3; // au-delà, Python attend que la page ait aff
 let pyodide = null;
 let executer = null;
 let controle = null, donnees = null;
+let page = null, numeroQuestion = 0;
+const PAUSE_SANS_PARTAGE = 60;    // ms entre deux gros paquets quand la page ne peut pas dire « attends »
 let tampon = "", dernierEnvoi = 0;
 let numero = 0; // numéro de l'exécution en cours, joint à chaque message (voir api-web.js)
 const decodeur = new TextDecoder();
@@ -39,12 +43,17 @@ function envoyerTexte() {
 
 function ecrire(texte) {
   tampon += texte;
+  if (!controle && tampon.length >= TAILLE_MAX_PAQUET) {
+    while (Date.now() - dernierEnvoi < PAUSE_SANS_PARTAGE); // boucle infinie de print : la page doit suivre
+  }
   if (tampon.length >= TAILLE_MAX_PAQUET || Date.now() - dernierEnvoi >= INTERVALLE_ENVOI) envoyerTexte();
 }
 
 function lireLigne() {
   envoyerTexte();
   if (!controle) {
+    const reponse = page ? demanderAuServiceWorker() : null;
+    if (reponse) return reponse.arret ? undefined : reponse.ligne;
     postMessage({ type: "sansSaisie", numero });
     return undefined; // devient None en Python (null deviendrait « jsnull »)
   }
@@ -57,7 +66,26 @@ function lireLigne() {
   return decodeur.decode(donnees.slice(0, longueur));
 }
 
+/* Requête synchrone : Python attend ici, sans figer la page. null si ce n'est pas possible. */
+function demanderAuServiceWorker() {
+  postMessage({ type: "attente", numero });
+  const adresse = new URL("saisie-squama", import.meta.url);
+  adresse.searchParams.set("question", page + "-" + (++numeroQuestion));
+  try {
+    for (;;) {
+      const requete = new XMLHttpRequest();
+      requete.open("GET", adresse.href, false);
+      requete.send();
+      if (requete.status === 200) return JSON.parse(requete.responseText);
+      if (requete.status !== 204) return null; // 204 : pas encore de réponse, on redemande
+    }
+  } catch (e) {
+    return null;
+  }
+}
+
 async function demarrer(message) {
+  page = message.page || null;
   if (message.partage) {
     controle = new Int32Array(message.partage.controle);
     donnees = new Uint8Array(message.partage.donnees);

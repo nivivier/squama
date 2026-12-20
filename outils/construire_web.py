@@ -8,6 +8,8 @@ sur n'importe quel hébergement (mutualisé, GitHub Pages…), sans PHP ni base 
 
 Ce qui est assemblé :
   - l'interface de l'application (squama/ui/), sans modification ;
+  - e/index.html, la même page réduite à l'éditeur, Exécuter / Arrêter et la console, à
+    afficher dans un autre site avec une iframe ;
   - web/api-web.js, qui remplace la partie Python de l'application ;
   - web/worker.js et web/execution_web.py, qui exécutent le programme de l'élève ;
   - squama/erreurs.py, les mêmes explications d'erreur que l'application
@@ -22,6 +24,7 @@ import http.server
 import json
 import keyword
 import os
+import re
 import shutil
 import sys
 import urllib.request
@@ -48,6 +51,12 @@ PYODIDE_FICHIERS = {
     "pyodide-lock.json": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010",
 }
 CACHE_PYODIDE = os.path.join(RACINE, "build", "pyodide-" + PYODIDE_VERSION)
+
+# Dossier e/ : même un site lui-même isolé peut afficher cette page dans une iframe.
+HTACCESS_INTEGREE = """<IfModule mod_headers.c>
+  Header always set Cross-Origin-Resource-Policy "cross-origin"
+</IfModule>
+"""
 
 # Modules absents du navigateur : pas proposés par l'auto-complétion.
 ABSENTS_WEB = {"turtle", "tkinter", "turtledemo", "idlelib", "_tkinter", "curses", "readline",
@@ -105,7 +114,7 @@ def infos_python():
     }
 
 
-def versionner_fichiers(page_chemin):
+def versionner_fichiers(pages):
     """Ajoute à chaque fichier de l'interface une empreinte de son contenu (app.js?v=…) : après
     une mise à jour, le navigateur charge les nouveaux fichiers au lieu de ceux qu'il a gardés
     en cache (sinon la page peut mélanger nouvel index.html et ancien app.js)."""
@@ -115,22 +124,50 @@ def versionner_fichiers(page_chemin):
         empreinte = hashlib.sha256(f.read()).hexdigest()[:10]
     with open(chemin_api, encoding="utf-8") as f:
         api = f.read()
-    if 'new Worker("worker.js"' not in api:
-        sys.exit('api-web.js : new Worker("worker.js" introuvable.')
+    appel = 'new Worker(RACINE + "worker.js"'
+    if appel not in api:
+        sys.exit("api-web.js : %s introuvable." % appel)
     with open(chemin_api, "w", encoding="utf-8") as f:
-        f.write(api.replace('new Worker("worker.js"', 'new Worker("worker.js?v=%s"' % empreinte))
-    with open(page_chemin, encoding="utf-8") as f:
-        page = f.read()
+        f.write(api.replace(appel, appel[:-1] + '?v=%s"' % empreinte))
+    empreintes = []
     for attribut, nom in (("href", "style.css"), ("src", "vendor/codemirror.js"),
                           ("src", "api-web.js"), ("src", "app.js")):
         with open(os.path.join(SORTIE, nom), "rb") as f:
             empreinte = hashlib.sha256(f.read()).hexdigest()[:10]
-        balise = '%s="%s"' % (attribut, nom)
-        if balise not in page:
-            sys.exit("index.html : %s introuvable." % balise)
-        page = page.replace(balise, '%s="%s?v=%s"' % (attribut, nom, empreinte))
-    with open(page_chemin, "w", encoding="utf-8") as f:
-        f.write(page)
+        empreintes.append((attribut, nom, empreinte))
+    for page_chemin in pages:
+        with open(page_chemin, encoding="utf-8") as f:
+            page = f.read()
+        racine = "../" if os.path.dirname(page_chemin) != SORTIE else ""  # e/index.html
+        for attribut, nom, empreinte in empreintes:
+            balise = '%s="%s"' % (attribut, nom)
+            if balise not in page:
+                sys.exit("%s : %s introuvable." % (os.path.relpath(page_chemin, SORTIE), balise))
+            page = page.replace(balise, '%s="%s%s?v=%s"' % (attribut, racine, nom, empreinte))
+        with open(page_chemin, "w", encoding="utf-8") as f:
+            f.write(page)
+
+
+def page_integree(page):
+    """e/index.html : la même page, avec la classe « integre » (style.css et app.js masquent le
+    reste), le logo déplacé de la barre d'outils vers un lien en bas à droite, et les boutons
+    Exécuter / Arrêter déplacés sur la ligne entre l'éditeur et la console."""
+    page, n = re.subn(r'<body data-theme="auto">', '<body data-theme="auto" class="integre">', page)
+    marque = re.search(r'<div class="marque">\s*(<svg class="logo".*?</svg>)\s*</div>', page, re.S)
+    if n != 1 or not marque:
+        sys.exit("index.html : body ou logo introuvable (e/index.html).")
+    page = page.replace(marque.group(0), "")
+    boutons = re.findall(r'<button class="bouton [a-z]+" id="btn-(?:executer|arreter)".*?</button>', page, re.S)
+    ligne = re.search(r'<div id="separateur"[^>]*>', page)
+    if len(boutons) != 2 or not ligne:
+        sys.exit("index.html : Exécuter, Arrêter ou separateur introuvable (e/index.html).")
+    for bouton in boutons:
+        page = page.replace(bouton, "")
+    page = page.replace(ligne.group(0), ligne.group(0) + "".join(boutons))
+    page = page.replace("Clique sur <strong>Exécuter</strong>", 'Clique sur <strong aria-label="Exécuter">▶\ufe0e</strong>')
+    lien = ('<a class="lien-squama" href="%s" target="_blank" rel="noopener" aria-label="Ouvrir le site de Squama" '
+            'data-aide="Squama">%s</a>\n  ' % (mises_a_jour.PAGE_PROJET, marque.group(1)))
+    return page.replace('<div id="voile"', lien + '<div id="voile"', 1)
 
 
 def construire():
@@ -158,10 +195,16 @@ def construire():
     page = page.replace("connect-src 'self';", "connect-src 'self' %s;" % origine)
     with open(page_chemin, "w", encoding="utf-8") as f:
         f.write(page)
+    os.mkdir(os.path.join(SORTIE, "e"))  # adresse courte, à coller dans d'autres pages : …/e/
+    integre_chemin = os.path.join(SORTIE, "e", "index.html")
+    with open(integre_chemin, "w", encoding="utf-8") as f:
+        f.write(page_integree(page))
+    with open(os.path.join(SORTIE, "e", ".htaccess"), "w", encoding="utf-8") as f:
+        f.write(HTACCESS_INTEGREE)
 
     for nom in ("api-web.js", "worker.js", "sw.js", ".htaccess"):
         shutil.copy2(os.path.join(SOURCE_WEB, nom), SORTIE)
-    versionner_fichiers(page_chemin)
+    versionner_fichiers([page_chemin, integre_chemin])
     # Les fichiers Python voyagent dans un fichier JSON : beaucoup d'hébergeurs
     # refusent d'envoyer des fichiers .py (erreur 403) ou essaient de les exécuter.
     fichiers_python = {

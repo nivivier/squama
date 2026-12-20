@@ -1218,6 +1218,37 @@ kbd {
 .notification svg.icone { width: 16px; height: 16px; }
 .notification.sortie { opacity: 0; transform: translateY(6px); transition: opacity 0.25s, transform 0.25s; }
 
+/* Version web intégrée dans une autre page (e/index.html, voir outils/construire_web.py) :
+   éditeur, console, un bouton rond Exécuter / Arrêter au milieu de la ligne qui les sépare, et le
+   logo en bas à droite. */
+body.integre .barre-outils, body.integre .barre-onglets, body.integre .barre-etat,
+body.integre .entete-console > :not(.etat), body.integre .entete-console .etat:not(.chargement) { display: none; }
+#separateur .bouton {
+  position: absolute; z-index: 1; left: 50%; top: 50%; translate: -50% -50%;
+  width: 44px; height: 44px; padding: 0; justify-content: center; border: 0; border-radius: 50%; cursor: pointer;
+  box-shadow: 0 0 0 4px var(--code-fond), 0 2px 10px 4px rgba(0, 0, 0, 0.14);
+}
+#separateur:has(.bouton:hover):not(.glisse) { background: var(--bordure); } /* bleu : seulement pour la glisser */
+#separateur .bouton > span:not([data-icone]) { display: none; }
+#separateur .bouton > span { display: flex; }
+#separateur .bouton svg.icone { width: 18px; height: 18px; }
+#separateur #btn-executer svg.icone { margin-left: 1px; } /* triangle centré à l'œil */
+/* Le texte ne passe pas sous le bouton ni sous le logo. */
+body.integre .console-droite #sortie { padding: 14px 18px 40px 36px; }
+body.integre .console-bas #sortie { padding: 30px 18px 40px; }
+body.integre .console-bas .cm-content { padding-bottom: 32px; }
+/* Premier lancement : « Chargement de Python… », en bas de la console. */
+body.integre #zone-console { position: relative; }
+body.integre .entete-console { position: absolute; left: 0; bottom: 10px; z-index: 1; height: auto; padding: 0 18px; border: 0; background: none; }
+body.integre .console-droite .entete-console { padding-left: 34px; }
+.lien-squama { position: fixed; right: 14px; bottom: 10px; z-index: 3; display: block; border-radius: 6px; }
+.lien-squama .logo { display: block; width: 24px; height: 24px; }
+/* Le S seul, en gris très clair ; le logo en couleurs au survol. */
+.lien-squama .logo > rect { opacity: 0; transition: opacity 0.15s; }
+.lien-squama .logo > g path { fill: color-mix(in srgb, var(--texte) 20%, transparent); transition: fill 0.15s; }
+.lien-squama:is(:hover, :focus-visible) .logo > rect { opacity: 1; }
+.lien-squama:is(:hover, :focus-visible) .logo > g path { fill: #fff; }
+
 /* Barres de défilement discrètes */
 ::-webkit-scrollbar { width: 11px; height: 11px; }
 ::-webkit-scrollbar-thumb { background: var(--bordure-forte); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; }

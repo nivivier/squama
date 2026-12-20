@@ -23,6 +23,9 @@ let enCours = false;
 let saisie = null;       // champ de saisie pour input()
 let dialogueOuvert = null;
 
+// Version web intégrée dans une autre page (e/index.html) : éditeur, Exécuter et console seulement.
+const integre = document.body.classList.contains("integre");
+
 const $ = (sel, racine = document) => racine.querySelector(sel);
 
 /** Nouvel élément HTML. Texte seulement (jamais innerHTML) : il peut contenir un nom de fichier. */
@@ -586,7 +589,8 @@ function activerOnglet(o) {
     majOnglets();
     majModification();
   }
-  if (!dialogueOuvert) vue.focus();
+  // Page intégrée : au chargement, ne pas prendre le focus (la page qui l'affiche défilerait jusqu'ici).
+  if (!dialogueOuvert && !(integre && !document.body.classList.contains("pret"))) vue.focus();
 }
 
 function changerOnglet(sens) {
@@ -1230,7 +1234,7 @@ async function executer() {
   $("#btn-executer").hidden = true;
   $("#btn-arreter").hidden = false;
   definirEtat("en-cours", "En cours");
-  ligneInfo("Exécution de " + r.nom);
+  if (!integre) ligneInfo("Exécution de " + r.nom);  // page intégrée : un seul programme, sans nom
   afficherSaisie();
   if (!ecranTactile()) saisie.focus({ preventScroll: true });
 }
@@ -1253,6 +1257,7 @@ function finExecution(info) {
   } else {
     definirEtat("erreur", "Erreur");
   }
+  if (integre && !document.hasFocus()) return;  // on est passé à autre chose dans la page qui l'affiche
   if (!ecranTactile() && (document.activeElement === document.body || !document.activeElement)) vue.focus();
 }
 
@@ -1326,6 +1331,16 @@ function appliquerReglages() {
     vue.dispatch({ effects: compartimentTaille.reconfigure(EditorView.theme({})) });
   tailleMesuree = r.taille_police;
   if (vue) vue.requestMeasure();
+}
+
+/* Page intégrée : console à droite si la place le permet, sinon en bas. Suit la taille de la
+   fenêtre ; la proportion choisie en glissant la ligne reste tant que la disposition ne change pas. */
+const assezLarge = window.matchMedia("(min-width: 720px)");
+function placerConsoleIntegree() {
+  const droite = assezLarge.matches;
+  const enBas = sortie.scrollHeight - sortie.scrollTop - sortie.clientHeight < 40;
+  changerReglages({ position_console: droite ? "droite" : "bas", proportion_console: droite ? 0.42 : 0.4 });
+  if (enBas) defilerEnBas();  // le texte change de largeur : la fin reste visible
 }
 
 /* Bouton à bascule : son icône et son aide montrent ce qu'un clic va faire (cible). */
@@ -1677,6 +1692,8 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "F5" && e.shiftKey) action = arreter;
   else if (e.key === "F5" || (mod && e.key === "Enter")) action = executer;
   else if (mod && (k === "." || e.key === "F2")) action = arreter;
+  // Page intégrée : pas de fichiers ni d'onglets. Les autres raccourcis restent à la page qui l'affiche.
+  else if (integre && !(mod && !e.altKey && toucheZoom(e))) action = mod && k === "s" ? () => {} : null;
   else if (e.ctrlKey && e.key === "Tab") action = () => changerOnglet(e.shiftKey ? -1 : 1);
   else if (mod && e.altKey && (e.key === "ArrowRight" || e.key === "ArrowLeft"))
     action = () => changerOnglet(e.key === "ArrowRight" ? 1 : -1);
@@ -1703,6 +1720,9 @@ $("#btn-plus-enregistrer").onclick = menuEnregistrer;
 $("#chemin-fichier").onclick = () => { if (actif.ref) api.montrer_dans_dossier(actif.ref); };
 $("#btn-executer").onclick = executer;
 $("#btn-arreter").onclick = arreter;
+// Page intégrée : ces boutons sont posés sur la ligne de séparation, qui se glisse à la souris.
+if (integre) for (const id of ["#btn-executer", "#btn-arreter"])
+  $(id).addEventListener("pointerdown", (e) => e.stopPropagation());
 document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest(".cm-content, #sortie, input")) e.preventDefault();
 });
@@ -1820,6 +1840,10 @@ async function demarrer() {
   cheminDisponible = !!api.montrer_dans_dossier;
   placerIcones();
   appliquerReglages();
+  if (integre) {
+    placerConsoleIntegree();
+    assezLarge.addEventListener("change", placerConsoleIntegree);
+  }
   creerEditeur();
   // Fichiers à ouvrir : celui donné au lancement, ou les onglets gardés par la version web.
   let initiaux = infos.onglets || [];
@@ -1835,7 +1859,7 @@ async function demarrer() {
   activerOnglet(onglets[Math.min(Math.max(0, infos.ongletActif || 0), onglets.length - 1)]);
   document.body.classList.add("pret");
   ajusterBarreOutils();
-  vue.focus();
+  if (!integre) vue.focus();
 }
 
 /* Pour la version web : état des onglets, gardé comme brouillon dans le navigateur. */
