@@ -418,6 +418,21 @@ body.barre-titre-windows .barre-outils .marque .logo { display: block; width: 18
 }
 /* Thème fantaisie : même décalage de teinte que le logo. */
 :root[data-theme="fantaisie"] .onglet.actif::before { filter: hue-rotate(150deg) saturate(1.3); }
+/* Fichier que l'on glisse pour changer sa place (voir glisserOnglet dans app.js). */
+body.glisse-onglet, body.glisse-onglet * { cursor: grabbing !important; }
+body.glisse-onglet .info-bulle { display: none; }
+.onglet.glisse { opacity: 0.3; }  /* sa place dans la liste */
+.trait-depot {  /* où le fichier arrivera */
+  position: fixed; z-index: 94; border-radius: 2px; pointer-events: none;
+  background: linear-gradient(var(--sens, 180deg), var(--attention), color-mix(in srgb, var(--attention) 35%, var(--code-fond)));
+}
+#colonne-fichiers .trait-depot { --sens: 90deg; }
+.trait-depot[hidden] { display: none; }
+.onglet.fantome, #colonne-fichiers .onglet.fantome {  /* la copie qui suit la souris */
+  position: fixed; z-index: 95; margin: 0; max-width: none; opacity: 0.7; pointer-events: none;
+  background: var(--code-fond); border: 1px solid var(--bordure); border-radius: 7px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+}
 .nom-onglet { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fermer-onglet, .nouvel-onglet {
   flex: none;
@@ -835,6 +850,25 @@ kbd {
   color: var(--texte-doux);
 }
 
+/* Rechercher : les champs de remplacement n'apparaissent que si la case « Remplacer » est cochée
+   (voir decorerRecherche dans app.js ; le reste du cadre est dans le thème de l'éditeur). */
+#editeur:not(.avec-remplacer) .cm-search :is([name=replace], [name=replaceAll]) { display: none; }
+#editeur .cm-search .option-remplacer {
+  grid-column: 4 / 6; display: flex; align-items: center; gap: 6px; margin-left: 6px;
+  font-size: 13px; white-space: nowrap; user-select: none;
+}
+#editeur .cm-search .option-remplacer input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+/* Éditeur étroit : le cadre passe sur plusieurs lignes, la croix reste en haut à droite. */
+#editeur { container: editeur / inline-size; }
+@container editeur (max-width: 440px) {
+  #editeur .cm-panel.cm-search { display: flex; flex-wrap: wrap; padding: 10px 46px 10px 12px; }
+  #editeur .cm-search :is([name=prev], [name=next]) { flex: none; width: 28px; }
+  #editeur .cm-search input[name=search] { flex: 1 1 0; width: auto; min-width: 60px; }
+  #editeur .cm-search input[name=replace] { flex: 1 1 100%; min-width: 0; }
+  #editeur .cm-search .option-remplacer { flex: 1 1 100%; margin-left: 0; }
+  #editeur .cm-search [name=close] { top: 10px; right: 10px; transform: none; }
+}
+
 /* Info-bulles */
 .info-bulle {
   position: fixed;
@@ -875,7 +909,10 @@ kbd {
 /* En-tête étroit (console à droite sur un téléphone…) : les boutons restent toujours visibles ;
    le titre puis la pastille d'état s'effacent (le bouton Exécuter / Arrêter dit déjà l'état). */
 #zone-console { container-type: inline-size; }
-.console-droite #zone-console { min-width: 150px; }
+.console-droite #zone-console { min-width: 150px; flex-shrink: 1; }
+/* L'éditeur garde aussi une largeur utilisable (avec la colonne des fichiers, qui en prend 40 % au plus). */
+.console-droite #zone-editeur { min-width: min(200px, 50%); }
+body.fichiers-colonne .console-droite #zone-editeur { min-width: min(340px, 60%); }
 .entete-console > button { flex: none; }
 @container (max-width: 300px) { .titre-console { display: none; } }
 @container (max-width: 230px) { .entete-console .etat { display: none; } }
@@ -1236,12 +1273,21 @@ body.integre .entete-console > :not(.etat), body.integre .entete-console .etat:n
 /* Le texte ne passe pas sous le bouton ni sous le logo. */
 body.integre .console-droite #sortie { padding: 14px 18px 40px 36px; }
 body.integre .console-bas #sortie { padding: 30px 18px 40px; }
+/* Pas de grande marge sous la dernière ligne : un court programme tient sans barre de défilement. */
+body.integre .console-droite .cm-content { padding-bottom: 10px; }
 body.integre .console-bas .cm-content { padding-bottom: 32px; }
 /* Premier lancement : « Chargement de Python… », en bas de la console. */
 body.integre #zone-console { position: relative; }
 body.integre .entete-console { position: absolute; left: 0; bottom: 10px; z-index: 1; height: auto; padding: 0 18px; border: 0; background: none; }
 body.integre .console-droite .entete-console { padding-left: 34px; }
-.lien-squama { position: fixed; right: 14px; bottom: 10px; z-index: 3; display: block; border-radius: 6px; }
+.coin-integre { position: fixed; right: 14px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 8px; }
+.lien-squama { display: block; border-radius: 6px; }
+#btn-integrer {
+  display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: color-mix(in srgb, var(--texte) 20%, transparent); cursor: pointer; transition: color 0.15s;
+}
+#btn-integrer:is(:hover, :focus-visible) { color: var(--couleur-executer); }
+#btn-integrer svg.icone { width: 18px; height: 18px; }
 .lien-squama .logo { display: block; width: 24px; height: 24px; }
 /* Le S seul, en gris très clair ; le logo en couleurs au survol. */
 .lien-squama .logo > rect { opacity: 0; transition: opacity 0.15s; }

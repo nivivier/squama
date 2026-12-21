@@ -3,7 +3,7 @@
 Un éditeur Python **simple**, **léger** et **en français**, pour apprendre à programmer dans l’enseignement secondaire.
 
 - Plusieurs fichiers ouverts dans des onglets : Nouveau, Ouvrir, Enregistrer, Enregistrer sous
-  (Ctrl/Cmd+W ferme l'onglet, Ctrl+Tab passe à l'onglet suivant)
+  (Ctrl/Cmd+W ferme l'onglet, Ctrl+Tab passe à l'onglet suivant, glisser un fichier change sa place)
 - Exécuter (F5) et Arrêter, avec une console où `input()` fonctionne
 - Messages d'erreur expliqués en français, avec la ligne surlignée et un conseil
 - Auto-complétion basique (après 2 lettres, ou Ctrl+Espace)
@@ -79,6 +79,7 @@ le bouton Exécuter / Arrêter et la console.
 ```
 
 - `#code=…` (facultatif) : le programme de départ, encodé avec `encodeURIComponent`.
+- L'icône `<>`, en bas à droite, copie ce code avec le programme affiché.
 - Python n'est chargé qu'au premier clic dans l'éditeur. Rien n'est enregistré : recharger la page
   remet le programme de départ.
 - `input()` y passe par `sw.js`, car un navigateur n'isole pas une page affichée dans un autre site.

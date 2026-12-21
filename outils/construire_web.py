@@ -150,7 +150,8 @@ def versionner_fichiers(pages):
 
 def page_integree(page):
     """e/index.html : la même page, avec la classe « integre » (style.css et app.js masquent le
-    reste), le logo déplacé de la barre d'outils vers un lien en bas à droite, et les boutons
+    reste), le logo déplacé de la barre d'outils vers un lien en bas à droite (à côté
+    de « <> », qui copie le code de l'iframe), et les boutons
     Exécuter / Arrêter déplacés sur la ligne entre l'éditeur et la console."""
     page, n = re.subn(r'<body data-theme="auto">', '<body data-theme="auto" class="integre">', page)
     marque = re.search(r'<div class="marque">\s*(<svg class="logo".*?</svg>)\s*</div>', page, re.S)
@@ -165,8 +166,10 @@ def page_integree(page):
         page = page.replace(bouton, "")
     page = page.replace(ligne.group(0), ligne.group(0) + "".join(boutons))
     page = page.replace("Clique sur <strong>Exécuter</strong>", 'Clique sur <strong aria-label="Exécuter">▶\ufe0e</strong>')
-    lien = ('<a class="lien-squama" href="%s" target="_blank" rel="noopener" aria-label="Ouvrir le site de Squama" '
-            'data-aide="Squama">%s</a>\n  ' % (mises_a_jour.PAGE_PROJET, marque.group(1)))
+    lien = ('<div class="coin-integre"><button id="btn-integrer" type="button" data-icone="integrer" '
+            'aria-label="Copier le code pour une page web" data-aide="Copier le code pour une page web"></button>'
+            '<a class="lien-squama" href="%s" target="_blank" rel="noopener" aria-label="Ouvrir le site de Squama" '
+            'data-aide="Squama">%s</a></div>\n  ' % (mises_a_jour.PAGE_PROJET, marque.group(1)))
     return page.replace('<div id="voile"', lien + '<div id="voile"', 1)
 
 

@@ -47,8 +47,10 @@ const ICONES = {
   "enregistrer-sous": '<path d="M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V10"/><path d="M7 21v-7a1 1 0 0 1 1-1h4"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/><path d="M21.4 14.6a1.6 1.6 0 0 0-2.3-2.3l-5.2 5.2a2 2 0 0 0-.5.9L13 21l2.6-.4a2 2 0 0 0 .9-.5z"/>',
   fermer: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   repere: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  integrer: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   terminal: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  "chevron-haut": '<path d="m18 15-6-6-6 6"/>',
   executer: { plein: true, d: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/>' },
   arreter: { plein: true, d: '<rect x="5" y="5" width="14" height="14" rx="2.5"/>' },
   effacer: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
@@ -265,7 +267,7 @@ const themeEditeur = EditorView.theme({
   // (CodeMirror met par défaut un texte à 70 % et des champs de 17 px de haut).
   ".cm-panel.cm-search": {
     fontFamily: "var(--police-ui)", padding: "10px 52px 10px 18px",
-    display: "grid", gridTemplateColumns: "minmax(140px, 260px) repeat(3, auto)",
+    display: "grid", gridTemplateColumns: "minmax(140px, 260px) 28px 28px auto auto",
     justifyContent: "start", alignItems: "center", gap: "8px",
   },
   ".cm-panel.cm-search input, .cm-panel.cm-search button": {
@@ -277,6 +279,13 @@ const themeEditeur = EditorView.theme({
   ".cm-panel.cm-search .cm-button:hover": { backgroundColor: "var(--fond-survol)" },
   ".cm-panel.cm-search [name=replace], .cm-panel.cm-search [name=replaceAll]": { gridRow: "2" },
   ".cm-panel.cm-search input[name=replace]": { gridColumn: "1" },
+  ".cm-panel.cm-search button[name=replace]": { gridColumn: "2 / 5" },
+  ".cm-panel.cm-search [name=replaceAll]": { gridColumn: "5" },
+  // Occurrence précédente, suivante : des chevrons (voir decorerRecherche).
+  ".cm-panel.cm-search [name=prev], .cm-panel.cm-search [name=next]": { padding: "0", display: "grid", placeItems: "center" },
+  ".cm-panel.cm-search .cm-button .icone": { width: "16px", height: "16px" },
+  // « Tout sélectionner » : inutile, l'éditeur n'a qu'une sélection à la fois.
+  ".cm-panel.cm-search [name=select]": { display: "none" },
   // Recherche simplifiée : pas d'options « casse », « expression régulière », « mot entier ».
   ".cm-panel.cm-search label, .cm-panel.cm-search br": { display: "none" },
   // Croix de fermeture : centrée en hauteur, à 16 px du bord droit (comme les icônes de la console).
@@ -296,7 +305,7 @@ const themeEditeur = EditorView.theme({
 const phrases = EditorState.phrases.of({
   "Find": "Rechercher", "Replace": "Remplacer", "next": "suivant", "previous": "précédent",
   "all": "tout", "match case": "respecter la casse", "by word": "mot entier", "regexp": "expr. régulière",
-  "replace": "remplacer", "replace all": "tout remplacer", "close": "fermer",
+  "replace": "Remplacer", "replace all": "Tout remplacer", "close": "fermer",
   "current match": "occurrence actuelle", "on line": "ligne", "Go to line": "Aller à la ligne", "go": "aller",
   "Control character": "Caractère spécial",
 });
@@ -485,6 +494,47 @@ for (const type of ["dragover", "drop"]) {
   document.addEventListener(type, (e) => { if (contientDesFichiers(e)) e.preventDefault(); });
 }
 
+/** Cadre Rechercher / remplacer : chevrons à la place de « précédent » et « suivant », case « Remplacer ».
+    CodeMirror recrée ce cadre à chaque ouverture, et quand on change d'onglet. */
+function decorerRecherche() {
+  const suivant = $("#editeur .cm-search [name=next]:not([data-aide])");
+  if (!suivant) return;
+  const precedent = $("#editeur .cm-search [name=prev]");
+  suivant.before(precedent);
+  for (const [bouton, dessin, aide, raccourci] of [
+    [precedent, "chevron-haut", "Occurrence précédente", "Maj+G"],
+    [suivant, "chevron", "Occurrence suivante", "G"],
+  ]) {
+    bouton.innerHTML = icone(dessin);
+    bouton.setAttribute("aria-label", aide);
+    bouton.dataset.aide = aide;
+    bouton.dataset.raccourci = raccourci;
+  }
+  // Après un clic sur un bouton, retour dans le champ : avec WebKit (app Mac, Safari), un bouton
+  // cliqué ne prend pas le focus, et Échap ou Entrée n'arriveraient plus au cadre.
+  suivant.parentElement.addEventListener("click", (e) => {
+    const bouton = e.target.closest(".cm-button");
+    if (bouton) $(`#editeur .cm-search input[name=${bouton.name.startsWith("replace") ? "replace" : "search"}]`).focus();
+  });
+  // On cherche du code : pas de correction automatique (macOS changerait "" en « », -- en —).
+  for (const champ of document.querySelectorAll("#editeur .cm-search .cm-textfield")) {
+    champ.spellcheck = false;
+    for (const nom of ["autocorrect", "autocapitalize", "autocomplete"]) champ.setAttribute(nom, "off");
+  }
+  // Champs de remplacement affichés à la demande ; le choix vaut pour tous les onglets.
+  const option = creer("label", "option-remplacer");
+  const coche = creer("input");
+  coche.type = "checkbox";
+  coche.checked = $("#editeur").classList.contains("avec-remplacer");
+  coche.onchange = () => {
+    $("#editeur").classList.toggle("avec-remplacer", coche.checked);
+    vue.requestMeasure();
+    $(`#editeur .cm-search input[name=${coche.checked ? "replace" : "search"}]`).focus();
+  };
+  option.append(coche, "Remplacer");
+  suivant.after(option);
+}
+
 function creerEditeur() {
   extensionsEditeur = [
     // L'éditeur collerait sinon le contenu du fichier glissé dans le programme affiché.
@@ -518,6 +568,7 @@ function creerEditeur() {
                { key: "Mod-Shift-7", run: toggleComment },
                { key: "Mod-Shift-/", run: toggleComment }]),
     EditorView.updateListener.of((maj) => {
+      decorerRecherche();
       if (maj.transactions.length) majHistorique();
       if (maj.docChanged) {
         actif.modifieDepuisRappel = true;
@@ -584,6 +635,7 @@ function activerOnglet(o) {
     }
     actif = o;
     vue.setState(o.etat);
+    decorerRecherche();
     majHistorique();
     vue.scrollDOM.scrollTop = o.defilement;
     majOnglets();
@@ -625,7 +677,7 @@ function majOnglets() {
   for (const o of onglets) {
     const modifie = estModifie(o);
     const el = creer("div", "onglet" + (o === actif ? " actif" : "") + (modifie ? " modifie" : "")
-      + (o.confirme && !modifie ? " enregistre" : ""));
+      + (o.confirme && !modifie ? " enregistre" : "") + (o === ongletGlisse ? " glisse" : ""));
     el.setAttribute("role", "tab");
     el.setAttribute("aria-selected", o === actif);
     el.dataset.aide = o.erreur ? o.nom + " : contient une erreur" : o.nom;
@@ -641,7 +693,11 @@ function majOnglets() {
     fermer.innerHTML = icone("fermer");
     el.append(nom, fermer);
     el.addEventListener("mousedown", (e) => {
-      if (e.button === 0 && !e.target.closest(".fermer-onglet")) { e.preventDefault(); activerOnglet(o); }
+      if (e.button === 0 && !e.target.closest(".fermer-onglet")) {
+        e.preventDefault();
+        activerOnglet(o);
+        glisserOnglet(o, e);
+      }
     });
     el.addEventListener("auxclick", (e) => { if (e.button === 1) fermerOnglet(o); }); // clic molette
     fermer.onclick = () => fermerOnglet(o);
@@ -657,6 +713,102 @@ function majOnglets() {
   barre.appendChild(plus);
   const elActif = $(".onglet.actif", barre);
   if (elActif) elActif.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+/* Glisser un fichier pour changer sa place, dans la colonne ou dans les onglets. Une copie
+   transparente suit la souris, un trait orange montre où le fichier arrivera ; il n'est déplacé
+   qu'au relâchement (Échap annule). Souris suivie à la main : le glisser-déposer du navigateur
+   se mélangerait avec celui des fichiers déposés sur la fenêtre. */
+let ongletGlisse = null;
+
+function glisserOnglet(o, depart) {
+  const barre = $("#onglets");
+  const fin = new AbortController();
+  let fantome = null, trait = null;
+  let prise = null;           // où la souris tient l'élément
+  let place = null;           // place d'arrivée, null si le fichier ne bouge pas
+
+  const commencer = () => {
+    ongletGlisse = o;
+    document.body.classList.add("glisse-onglet");
+    const el = barre.children[onglets.indexOf(o)];
+    const r = el.getBoundingClientRect();
+    prise = { x: depart.clientX - r.left, y: depart.clientY - r.top };
+    fantome = el.cloneNode(true);
+    fantome.classList.add("fantome");
+    fantome.removeAttribute("role");
+    fantome.setAttribute("aria-hidden", "true");
+    fantome.style.width = r.width + "px";
+    trait = creer("div", "trait-depot");
+    barre.after(fantome, trait);  // même parent : même mise en forme, colonne ou onglets
+    el.classList.add("glisse");
+  };
+  const terminer = () => {
+    fin.abort();
+    if (!ongletGlisse) return;
+    fantome.remove();
+    trait.remove();
+    ongletGlisse = null;
+    document.body.classList.remove("glisse-onglet");
+    const el = $("#onglets .onglet.glisse");
+    if (el) el.classList.remove("glisse");
+  };
+
+  /** Place le trait entre les deux fichiers les plus proches de la souris. */
+  const viser = (e) => {
+    const colonne = colonneFichiers();
+    const [debut, bout, souris] = colonne ? ["top", "bottom", e.clientY] : ["left", "right", e.clientX];
+    const elements = [...barre.children].slice(0, onglets.length);
+    const intervalle = elements.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return souris > (r[debut] + r[bout]) / 2;
+    }).length;
+    const i = onglets.indexOf(o);
+    const arrivee = intervalle > i ? intervalle - 1 : intervalle;
+    place = arrivee === i ? null : arrivee;
+    trait.hidden = place === null;
+    if (place === null) return;
+    // Longue liste : elle défile pour montrer la place visée.
+    for (const el of [elements[intervalle - 1], elements[intervalle]])
+      if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const zone = barre.getBoundingClientRect();
+    const bord = intervalle < elements.length ? elements[intervalle].getBoundingClientRect()[debut]
+      : elements[elements.length - 1].getBoundingClientRect()[bout];
+    const milieu = Math.max(zone[debut] + 2, Math.min(zone[bout] - 2, bord));
+    trait.style[debut] = milieu - 2 + "px";
+    if (colonne) Object.assign(trait.style, { left: zone.left + "px", width: zone.width + "px", height: "4px" });
+    else {
+      const r = elements[0].getBoundingClientRect();
+      Object.assign(trait.style, { top: r.top + "px", height: r.height + "px", width: "4px" });
+    }
+  };
+
+  const ecouter = (type, action) => window.addEventListener(type, action, { capture: true, signal: fin.signal });
+  ecouter("mousemove", (e) => {
+    if (!(e.buttons & 1) || !onglets.includes(o)) return terminer(); // relâché hors de la fenêtre, fichier fermé
+    if (!ongletGlisse) {
+      if (Math.hypot(e.clientX - depart.clientX, e.clientY - depart.clientY) < 5) return; // simple clic
+      commencer();
+    }
+    fantome.style.left = e.clientX - prise.x + "px";
+    fantome.style.top = e.clientY - prise.y + "px";
+    viser(e);
+  });
+  ecouter("mouseup", () => {
+    const deplacer = ongletGlisse && place !== null && onglets.includes(o);
+    terminer();
+    if (!deplacer) return;
+    onglets.splice(onglets.indexOf(o), 1);
+    onglets.splice(place, 0, o);
+    majOnglets();
+  });
+  ecouter("blur", terminer);
+  ecouter("keydown", (e) => {
+    if (e.key !== "Escape" || !ongletGlisse) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    terminer();
+  });
 }
 
 /* État du fichier, dans son onglet (ou sa ligne de la colonne), à la place de la croix :
@@ -1343,6 +1495,34 @@ function placerConsoleIntegree() {
   if (enBas) defilerEnBas();  // le texte change de largeur : la fin reste visible
 }
 
+/* « <> » : copie le code HTML à coller dans une autre page, avec le programme affiché. */
+async function copierIntegration() {
+  const programme = contenu().trimEnd();
+  const adresse = location.origin + location.pathname
+    + (programme ? "#code=" + encodeURIComponent(programme + "\n") : "");
+  const html = `<iframe src="${adresse}" title="Éditeur Python Squama" width="100%" height="420" `
+    + 'style="border: 1px solid #ccc; border-radius: 8px" loading="lazy"></iframe>';
+  notifier(await copierTexte(html) ? "Code copié : colle-le dans ta page, en mode HTML."
+    : "Le navigateur a refusé la copie.", "info");
+}
+async function copierTexte(texte) {
+  // Dans une iframe, les navigateurs refusent souvent navigator.clipboard : l'ancienne méthode
+  // d'abord, tout de suite après le clic (ensuite, elle serait refusée aussi).
+  const avant = document.activeElement;
+  const champ = creer("textarea");
+  champ.value = texte;
+  champ.style.cssText = "position: fixed; top: 0; left: 0; opacity: 0";
+  document.body.append(champ);
+  champ.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { /* refusé */ }
+  champ.remove();
+  if (avant && avant !== document.body) avant.focus({ preventScroll: true });
+  if (!ok) try { await navigator.clipboard.writeText(texte); ok = true; } catch (e) { /* refusé */ }
+  return ok;
+}
+if (integre) $("#btn-integrer").onclick = copierIntegration;
+
 /* Bouton à bascule : son icône et son aide montrent ce qu'un clic va faire (cible). */
 function majBoutonBascule(bouton, cible, aide, nomIcone) {
   if (bouton.dataset.cible === cible) return;
@@ -1686,6 +1866,9 @@ document.addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   let action = null;
   if (e.key === "Escape" && dialogueOuvert) action = () => fermerDialogue();
+  // Recherche ouverte, mais plus rien n'a le focus (clic à côté des champs) : Échap la ferme quand même.
+  else if (e.key === "Escape" && document.activeElement === document.body && $("#editeur .cm-search"))
+    action = () => $("#editeur .cm-search [name=close]").click();
   // Échap ferme d'abord l'autocomplétion ou la recherche de l'éditeur, s'il y en a une.
   else if (e.key === "Escape" && pleinEcran && !document.querySelector(".cm-tooltip-autocomplete, .cm-search"))
     action = () => basculerPleinEcran(null);
