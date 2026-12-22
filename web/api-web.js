@@ -22,7 +22,6 @@
   const DOSSIER_ELEVE = "/home/pyodide/eleve/";
   const CLE_REGLAGES = "squama.reglages";
   const CLE_BROUILLON = "squama.brouillon";
-  const CLE_MISE_A_JOUR = "squama.mise_a_jour";  // {date, derniere} : une vérification par jour
   const DELAI_ARRET_FORCE = 1500; // ms avant de couper le worker si Python ne s'arrête pas
 
   const integre = document.body.classList.contains("integre");
@@ -290,7 +289,7 @@
   /* L'application s'appelait Squamata : ses réglages, son brouillon… sont repris une fois. */
   function reprendreAnciennesCles() {
     try {
-      for (const cle of [CLE_REGLAGES, CLE_BROUILLON, CLE_MISE_A_JOUR]) {
+      for (const cle of [CLE_REGLAGES, CLE_BROUILLON]) {
         const ancienne = cle.replace(/^squama\./, "squamata.");
         const valeur = localStorage.getItem(ancienne);
         if (valeur !== null && localStorage.getItem(cle) === null) localStorage.setItem(cle, valeur);
@@ -358,21 +357,6 @@
     const ref = "f" + (++numeroPoignee);
     poignees.set(ref, p);
     return ref;
-  }
-
-  /* Numéros de version : comme mises_a_jour.py (« 0.3.12 » → [0, 3, 12]). */
-  function numeroVersion(v) {
-    return typeof v === "string" && /^\d+(\.\d+){0,3}$/.test(v.trim()) ? v.trim().split(".").map(Number) : null;
-  }
-  function plusRecente(derniere, actuelle) {
-    const a = numeroVersion(derniere), b = numeroVersion(actuelle);
-    if (!a || !b) return false;
-    for (let i = 0; i < Math.max(a.length, b.length); i++) {
-      if (i >= a.length) return false;  // « 1.0 » avant « 1.0.1 », comme les tuples de Python
-      if (i >= b.length) return true;
-      if (a[i] !== b[i]) return a[i] > b[i];
-    }
-    return false;
   }
 
   function plateforme() {
@@ -616,27 +600,6 @@
       }, controle || enSaisie ? DELAI_ARRET_FORCE : 0);
     },
 
-    /* Comme l'application : le site qui héberge cette page n'est pas forcément à jour.
-       On lit la dernière version publiée sur le site officiel, au plus une fois par jour. */
-    async mise_a_jour() {
-      const verifier = reglages.verifier_mises_a_jour !== false;
-      let memo = {};
-      try { memo = JSON.parse(localStorage.getItem(CLE_MISE_A_JOUR) || "{}") || {}; } catch (e) { /* illisible */ }
-      const aujourdhui = new Date().toLocaleDateString("sv");  // AAAA-MM-JJ, jour local
-      if (verifier && memo.date !== aujourdhui) {
-        try {
-          const r = await fetch(infosSite.urlVersion, { cache: "no-cache", credentials: "omit" });
-          const v = r.ok ? (await r.json()).version : null;
-          if (numeroVersion(v)) {
-            memo = { date: aujourdhui, derniere: v };
-            try { localStorage.setItem(CLE_MISE_A_JOUR, JSON.stringify(memo)); } catch (e) { /* tant pis */ }
-          }
-        } catch (e) { /* pas de réseau, site injoignable : on réessaiera au prochain chargement */ }
-      }
-      const derniere = verifier && numeroVersion(memo.derniere) ? memo.derniere : null;
-      return { actuelle: infosSite.version, derniere, plusRecente: plusRecente(derniere, infosSite.version) };
-    },
-
     changer_reglages(changements) {
       reglages = valider(Object.assign({}, reglages, changements));
       if (integre) return reglages;
@@ -649,6 +612,5 @@
     quitter() {},
   };
 
-  if (integre) delete api.mise_a_jour;
   window.pywebview = { api };
 })();

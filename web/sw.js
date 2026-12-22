@@ -35,6 +35,11 @@ self.addEventListener("fetch", (e) => {
   if (requete.cache === "only-if-cached" && requete.mode !== "same-origin") return;
   const url = new URL(requete.url);
   if (url.origin !== self.location.origin) return;
+  // Page d'administration : jamais relayée ici, et refusée aux programmes (elle les refuse aussi).
+  if (url.pathname.startsWith(new URL("admin", self.registration.scope).pathname)) {
+    if (requete.mode !== "navigate") e.respondWith(new Response(null, { status: 403 }));
+    return;
+  }
   if (url.pathname.endsWith("/saisie-squama")) {
     e.respondWith(attendreReponse(url.searchParams.get("question")));
     return;

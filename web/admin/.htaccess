@@ -1,0 +1,6 @@
+# Seule index.php s'ouvre dans un navigateur.
+Options -Indexes
+DirectoryIndex index.php
+<FilesMatch "^(mot-de-passe\.php|\..*)$">
+  Require all denied
+</FilesMatch>

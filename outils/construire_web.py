@@ -4,7 +4,8 @@
     .venv/bin/python outils/construire_web.py --servir   construit puis ouvre http://localhost:8766
 
 Le résultat est un site statique : il suffit de copier le contenu de dist/web/
-sur n'importe quel hébergement (mutualisé, GitHub Pages…), sans PHP ni base de données.
+sur n'importe quel hébergement (mutualisé, GitHub Pages…), sans base de données. Seule la page
+d'administration (admin/, facultative) a besoin de PHP.
 
 Ce qui est assemblé :
   - l'interface de l'application (squama/ui/), sans modification ;
@@ -12,6 +13,7 @@ Ce qui est assemblé :
     afficher dans un autre site avec une iframe ;
   - web/api-web.js, qui remplace la partie Python de l'application ;
   - web/worker.js et web/execution_web.py, qui exécutent le programme de l'élève ;
+  - web/admin/index.php, qui installe les mises à jour sur le serveur (mot de passe à définir) ;
   - squama/erreurs.py, les mêmes explications d'erreur que l'application
     (avec execution_web.py, dans python.json : les hébergeurs refusent souvent les .py) ;
   - Pyodide (Python compilé pour le navigateur), téléchargé une seule fois puis gardé
@@ -110,7 +112,6 @@ def infos_python():
         "tailleMaxFichier": parametres.TAILLE_MAX_FICHIER,
         "pageTelechargement": mises_a_jour.PAGE_TELECHARGEMENT,
         "pageProjet": mises_a_jour.PAGE_PROJET,
-        "urlVersion": mises_a_jour.URL_VERSION,  # dernière version publiée (voir api-web.js)
     }
 
 
@@ -191,11 +192,6 @@ def construire():
     if "script-src 'self' 'unsafe-eval';" not in page:
         sys.exit("index.html : Content-Security-Policy introuvable ou modifiée.")
     page = page.replace("script-src 'self' 'unsafe-eval';", "script-src 'self';")
-    # La page peut lire le numéro de la dernière version publiée, sur le site officiel.
-    if "connect-src 'self';" not in page:
-        sys.exit("index.html : connect-src introuvable dans la Content-Security-Policy.")
-    origine = "/".join(mises_a_jour.URL_VERSION.split("/")[:3])
-    page = page.replace("connect-src 'self';", "connect-src 'self' %s;" % origine)
     with open(page_chemin, "w", encoding="utf-8") as f:
         f.write(page)
     os.mkdir(os.path.join(SORTIE, "e"))  # adresse courte, à coller dans d'autres pages : …/e/
@@ -207,6 +203,8 @@ def construire():
 
     for nom in ("api-web.js", "worker.js", "sw.js", ".htaccess"):
         shutil.copy2(os.path.join(SOURCE_WEB, nom), SORTIE)
+    shutil.copytree(os.path.join(SOURCE_WEB, "admin"), os.path.join(SORTIE, "admin"),
+                    ignore=shutil.ignore_patterns("mot-de-passe.php", "donnees", ".DS_Store"))
     versionner_fichiers([page_chemin, integre_chemin])
     # Les fichiers Python voyagent dans un fichier JSON : beaucoup d'hébergeurs
     # refusent d'envoyer des fichiers .py (erreur 403) ou essaient de les exécuter.

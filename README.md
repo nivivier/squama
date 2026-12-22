@@ -56,7 +56,8 @@ Ces avertissements viennent de l'absence de signature numérique payante. Ils n'
 
 La même interface, dans le navigateur : Python tourne sur l'ordinateur de l'élève grâce à
 [Pyodide](https://pyodide.org/) (Python compilé pour le web). Le serveur ne fait que livrer
-des fichiers : un **hébergement mutualisé** suffit, sans PHP ni base de données.
+des fichiers : un **hébergement mutualisé** suffit, sans base de données (PHP ne sert
+qu'à la page d'administration, facultative).
 
 **Installer sur un hébergement** : décompresser `Squama-web.zip` et envoyer tout son contenu
 (y compris le fichier caché `.htaccess`) dans un dossier du site, par FTP par exemple.
@@ -71,6 +72,18 @@ L'adresse du dossier ouvre directement Squama.
   peut rien envoyer à un autre site (par exemple le contenu des autres onglets). À reprendre aussi
   sur un autre serveur, surtout si l'on ouvre des programmes reçus par un lien.
 - Le site doit être servi en **HTTPS** (ou `localhost`).
+
+**Mettre à jour** : la page `admin/` (par exemple `https://web.squama.app/admin/`) installe la dernière
+version publiée, et peut remettre la précédente. Il faut PHP 7.4 ou plus, avec les extensions `curl`, `zip`
+et `mbstring`, et le droit d'écrire dans le dossier du site. Sans PHP, supprimer le dossier `admin/` et
+renvoyer les fichiers par FTP.
+
+- Elle est inactive au départ : à la première visite, elle demande un mot de passe et donne le petit fichier
+  `mot-de-passe.php` à déposer par FTP dans `admin/`. Pour changer de mot de passe : supprimer ce fichier.
+- Le mot de passe est demandé à chaque action, sans session : un programme Python lancé dans Squama tourne sur
+  le même site et pourrait sinon s'en servir. Les demandes qui ne sont pas une vraie visite sont refusées.
+- L'archive vient toujours de ce dépôt, et son empreinte SHA-256 est comparée à celle donnée par GitHub.
+- Elle ne remplace jamais les fichiers `.php` et `.htaccess` : elle signale ceux à envoyer par FTP.
 - Premier chargement : environ 14 Mo (Python), ensuite gardé en cache par le navigateur.
 
 **Intégrer Squama dans une autre page** (cours en ligne, blog…) : le dossier `e/` n'affiche que l'éditeur,
