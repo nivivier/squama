@@ -6,7 +6,7 @@ Un éditeur Python **simple**, **léger** et **en français**, pour apprendre à
 - [Présentation](https://squama.app/) et [page pour les enseignants](https://squama.app/enseignants.html)
   (quelle version choisir, limites, vie privée)
 
-![Une erreur NameError expliquée en français, avec la ligne en cause et un conseil](docs/erreur.png)
+![L'interface de Squama : le programme à gauche avec la ligne fautive surlignée, la console à droite avec l'erreur expliquée en français et un conseil](docs/interface.png)
 
 ## Ce qu'il fait
 
