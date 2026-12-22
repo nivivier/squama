@@ -148,6 +148,15 @@ class TestErreurs(unittest.TestCase):
     def test_cle(self):
         self.verifier("d = {'a': 1}\nprint(d['b'])\n", 2, "'b'")
 
+    def test_methode_d_un_autre_type(self):
+        self.verifier("mechants = 5\nmechants.append(3)\n", 2, "append s'utilise avec une liste", "ici mechants vaut 5", "mechants = []")
+        self.verifier("class A:\n    def __init__(self):\n        self.l = 2.5\na = A()\na.l.append(3)\n", 5, "ici a.l vaut 2.5")
+        self.verifier("n = 12\nprint(n.upper())\n", 2, "upper s'utilise avec un texte", 'n = ""')
+        self.verifier("l = [1, 2]\nl[0].append(3)\n", 2, "append s'utilise avec une liste", "avant le point")
+        self.verifier("t = 'b.append'\nl = [1]\nl.items()\n", 3, "items s'utilise avec un dictionnaire", "l vaut une liste")
+        self.verifier("l = [1]\nl.apend(2)\n", 2, "« append »")
+        self.verifier("class A:\n    def ajout(self): pass\nA().append(3)\n", 3, "append s'utilise avec une liste")
+
     def test_attribut_none(self):
         self.verifier("l = [1]\nl = l.append(2)\nl.append(3)\n", 3, "append")
 

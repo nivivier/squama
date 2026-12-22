@@ -702,6 +702,41 @@ def _importation(exc, cadre, dossier):
     return "L'importation a échoué : %s" % msg, None
 
 
+def _variable_de(nom, objet, cadre):
+    """« x » ou « self.x » dans « x.nom » sur la ligne fautive, si c'est bien lui qui vaut objet."""
+    if cadre is None:
+        return None
+    for chemin in re.findall(r"(?<![\w.\])])(\w+(?:\.\w+)*)\s*\.\s*%s\b" % re.escape(nom), _sans_textes(_ligne(cadre))):
+        premier, *suite = chemin.split(".")
+        valeur = cadre.f_locals.get(premier, cadre.f_globals.get(premier))
+        for partie in suite:  # sans getattr, qui pourrait lancer du code de l'élève
+            valeur = getattr(valeur, "__dict__", {}).get(partie)
+        if valeur is objet:
+            return chemin
+    return None
+
+
+def _conseil_autre_type(type_nom, nom, objet, cadre):
+    """La méthode existe, mais pour un autre type : la variable n'a sans doute pas la valeur prévue."""
+    types = [t for t in (list, str, dict, set) if t.__name__ != type_nom and hasattr(t, nom)][:2]
+    if nom.startswith("_") or not types:
+        return None
+    voulu = " ou ".join(nom_type(t.__name__) for t in types)
+    variable = _variable_de(nom, objet, cadre)
+    if not variable:
+        return "%s s'utilise avec %s. Vérifie la valeur placée avant le point." % (nom, voulu)
+    exemple = {list: "[]", str: '""', dict: "{}", set: "set()"}[types[0]]
+    return ("%s s'utilise avec %s, mais ici %s vaut %s. Vérifie les lignes qui donnent une valeur à %s, par exemple : %s = %s"
+            % (nom, voulu, variable, _valeur_courte(objet, type_nom), variable, variable, exemple))
+
+
+def _valeur_courte(objet, type_nom):
+    """La valeur elle-même si c'est un nombre court (« 5 »), sinon son type."""
+    if type(objet) in (int, float, bool) and (type(objet) is not int or abs(objet) < 10 ** 12):
+        return repr(objet)
+    return nom_type(type_nom)
+
+
 def _attribut(exc, cadre, dossier):
     msg = str(exc)
     nom = getattr(exc, "name", None)
@@ -731,7 +766,10 @@ def _attribut(exc, cadre, dossier):
             conseil = _conseil_suggestion(nom, dir(objet)) if objet is not None else None
             if type_nom in ("list", "str", "tuple", "dict", "set") and nom in ("length", "size", "len", "longueur"):
                 conseil = LONGUEUR
-            conseil = METHODES.get((type_nom, nom)) or conseil or "Vérifie l'orthographe, ou le type de la valeur avec print(type(...))."
+            autre_type = _conseil_autre_type(type_nom, nom, objet, cadre)
+            if type_nom in NOMS_TYPES:  # plus sûr qu'un nom qui ressemble ; pas pour une classe de l'élève
+                conseil = autre_type if conseil != LONGUEUR and autre_type else conseil
+            conseil = METHODES.get((type_nom, nom)) or conseil or autre_type or "Vérifie l'orthographe, ou le type de la valeur avec print(type(...))."
         return ("%s n'a pas d'attribut ou de méthode « %s »." % (_majuscule(nom_type(type_nom)), nom),
                 conseil)
     return "Attribut inconnu : %s" % (nom or msg), None

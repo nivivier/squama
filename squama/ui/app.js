@@ -51,6 +51,8 @@ const ICONES = {
   integrer: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   terminal: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  "chevron-gauche": '<path d="m15 6-6 6 6 6"/>',
+  "chevron-droite": '<path d="m9 6 6 6-6 6"/>',
   "chevron-haut": '<path d="m18 15-6-6-6 6"/>',
   executer: { plein: true, d: '<path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/>' },
   arreter: { plein: true, d: '<rect x="5" y="5" width="14" height="14" rx="2.5"/>' },
@@ -675,6 +677,7 @@ async function fermerOnglet(o = actif) {
 
 function majOnglets() {
   const barre = $("#onglets");
+  const defilement = barre.scrollLeft;
   barre.textContent = "";
   $(".nom-fichier-editeur").textContent = actif ? actif.nom : "";
   for (const o of onglets) {
@@ -714,9 +717,34 @@ function majOnglets() {
   plus.innerHTML = icone("plus");
   plus.onclick = nouveau;
   barre.appendChild(plus);
+  barre.scrollLeft = defilement;  // la liste vient d'être refaite : elle reste où elle était
   const elActif = $(".onglet.actif", barre);
   if (elActif) elActif.scrollIntoView({ block: "nearest", inline: "nearest" });
+  majFonduOnglets();
 }
+
+/* Trop d'onglets pour la largeur : un fondu montre de quel côté il y en a d'autres. */
+function majFonduOnglets() {
+  const b = $("#onglets");
+  b.classList.toggle("suite-gauche", b.scrollLeft > 1);
+  b.classList.toggle("suite-droite", b.scrollLeft + b.clientWidth < b.scrollWidth - 1);
+}
+$("#onglets").addEventListener("scroll", majFonduOnglets, { passive: true });
+new ResizeObserver(majFonduOnglets).observe($("#onglets"));
+function defilerOnglets(sens) {
+  const b = $("#onglets");
+  const doux = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  b.scrollBy({ left: sens * Math.max(92, b.clientWidth - 160), behavior: doux ? "smooth" : "auto" });  // une largeur, moins les fondus
+}
+$("#btn-onglets-avant").onclick = () => defilerOnglets(-1);
+$("#btn-onglets-suite").onclick = () => defilerOnglets(1);
+// Une molette ordinaire ne défile que de haut en bas : elle fait défiler les onglets sur le côté.
+$("#onglets").addEventListener("wheel", (e) => {
+  const b = e.currentTarget;
+  if (colonneFichiers() || e.ctrlKey || e.metaKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || b.scrollWidth <= b.clientWidth) return;
+  e.preventDefault();
+  b.scrollLeft += e.deltaMode ? e.deltaY * 30 : e.deltaY;  // Firefox compte en lignes
+}, { passive: false });
 
 /* Glisser un fichier pour changer sa place, dans la colonne ou dans les onglets. Une copie
    transparente suit la souris, un trait orange montre où le fichier arrivera ; il n'est déplacé

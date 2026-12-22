@@ -359,6 +359,7 @@ body.barre-titre-windows .barre-outils .marque .logo { display: block; width: 18
 
 /* Onglets des fichiers ouverts, et à droite le bouton de plein écran de l'éditeur */
 .barre-onglets {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
@@ -383,13 +384,33 @@ body.barre-titre-windows .barre-outils .marque .logo { display: block; width: 18
   scrollbar-width: none;
 }
 #onglets::-webkit-scrollbar { display: none; }
+/* D'autres onglets plus loin (classes posées par majFonduOnglets dans app.js) : ce bord s'efface
+   peu à peu, sur toute la hauteur de la barre. */
+.barre-onglets #onglets {
+  --g: 0px; --d: 0px; --debut: 0px; --fin: 0px;
+  margin-right: 6px;       /* avec l'espace de la barre : 12 px, comme à droite des icônes */
+  scroll-padding: 0 70px;  /* l'onglet choisi s'arrête avant le fondu */
+}
+.barre-onglets #onglets.suite-gauche { --g: 46px; --debut: 24px; }
+.barre-onglets #onglets.suite-droite { --d: 50px; --fin: 18px; } /* s'arrête avant le chevron */
+.barre-onglets #onglets:is(.suite-gauche, .suite-droite) {
+  --masque: linear-gradient(90deg,
+    transparent var(--debut), rgba(0, 0, 0, 0.16) calc(var(--debut) + var(--g) * 0.25), rgba(0, 0, 0, 0.5) calc(var(--debut) + var(--g) * 0.5), rgba(0, 0, 0, 0.84) calc(var(--debut) + var(--g) * 0.75), #000 calc(var(--debut) + var(--g)),
+    #000 calc(100% - var(--fin) - var(--d)), rgba(0, 0, 0, 0.84) calc(100% - var(--fin) - var(--d) * 0.75), rgba(0, 0, 0, 0.5) calc(100% - var(--fin) - var(--d) * 0.5), rgba(0, 0, 0, 0.16) calc(100% - var(--fin) - var(--d) * 0.25), transparent calc(100% - var(--fin)));
+  -webkit-mask-image: var(--masque); mask-image: var(--masque);
+}
+/* Posés sur le bout des fondus, sans prendre de place : rien ne bouge quand ils apparaissent. */
+#btn-onglets-avant, #btn-onglets-suite { display: none; width: 20px; position: relative; top: 2px; } /* à la hauteur des noms */
+#btn-onglets-avant { position: absolute; left: 6px; top: 7px; }
+#btn-onglets-suite { margin-left: -32px; margin-right: 6px; }
+#onglets.suite-gauche ~ #btn-onglets-avant, #onglets.suite-droite ~ #btn-onglets-suite { display: inline-grid; }
 .onglet {
   position: relative;
   flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 4px;
-  min-width: 70px;
+  min-width: 92px; /* au moins 3 lettres du nom, avant « … » */
   max-width: 200px;
   height: 32px; /* 4 px de retrait dans la barre de 36 px : 12 px sous les boutons */
   padding: 0 4px 0 11px;

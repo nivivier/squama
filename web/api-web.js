@@ -153,7 +153,7 @@
   function messageEchec() {
     return "Python n'a pas pu démarrer dans le navigateur : " + erreurChargement + ".\n"
       + "Recharge la page. Si le problème continue, le site est peut-être mal installé "
-      + "(voir « Version web » dans le README de Squama).\n";
+      + "(voir docs/heberger.md dans le dépôt de Squama).\n";
   }
 
   // Une erreur au chargement arrive souvent avant le premier clic sur Exécuter :
