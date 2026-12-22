@@ -16,6 +16,15 @@
   </FilesMatch>
 </IfModule>
 
+# Le programme de l'élève tourne dans worker.js. Il peut lire les autres onglets ouverts et, par
+# le module js, utiliser le navigateur : sans cette règle, un programme reçu par un lien pourrait
+# envoyer ce travail à un autre site. (La règle écrite dans index.html ne vaut pas pour un worker.)
+<IfModule mod_headers.c>
+  <FilesMatch "^worker\.js$">
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+  </FilesMatch>
+</IfModule>
+
 # Types de fichiers que certains serveurs ne connaissent pas.
 AddType text/javascript .mjs
 AddType application/wasm .wasm

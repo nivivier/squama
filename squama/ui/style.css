@@ -1133,6 +1133,13 @@ body.fichiers-colonne .console-droite #zone-editeur { min-width: min(340px, 60%)
 .dialogue h2 { margin: 0 0 16px; font-size: 17px; font-weight: 700; }
 .dialogue p { margin: 0 0 6px; line-height: 1.5; color: var(--texte-doux); }
 .dialogue.question { width: min(420px, calc(100vw - 40px)); }
+.dialogue.partage h2 { margin-bottom: 8px; overflow-wrap: anywhere; }
+.dialogue.partage input {
+  width: 100%; height: 34px; box-sizing: border-box; margin-top: 10px; padding: 0 10px;
+  font: 12.5px var(--police-code); color: var(--texte); background: var(--fond-champ);
+  border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); text-overflow: ellipsis;
+}
+.dialogue.partage .lien-long { margin-top: 10px; color: var(--attention); }
 /* À propos (clic sur le numéro de version, en bas à droite) */
 /* Même marge de 28 px tout autour ; la largeur suit le contenu. */
 .dialogue.a-propos { width: auto; max-width: calc(100vw - 40px); padding: 28px; text-align: center; outline: none; }

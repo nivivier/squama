@@ -47,6 +47,7 @@ const ICONES = {
   "enregistrer-sous": '<path d="M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h10.2a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V10"/><path d="M7 21v-7a1 1 0 0 1 1-1h4"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/><path d="M21.4 14.6a1.6 1.6 0 0 0-2.3-2.3l-5.2 5.2a2 2 0 0 0-.5.9L13 21l2.6-.4a2 2 0 0 0 .9-.5z"/>',
   fermer: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   repere: '<path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>',
+  partager: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
   integrer: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
   terminal: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
@@ -138,7 +139,7 @@ document.addEventListener("mousedown", (e) => {
 /* ------------------------------------------------------------------ *
  * Notifications                                                       *
  * ------------------------------------------------------------------ */
-function notifier(texte, genre = "info") {
+function notifier(texte, genre = "info", duree = genre === "erreur" ? 5000 : 1800) {
   const n = creer("div", "notification " + genre);
   n.innerHTML = icone(genre === "erreur" ? "alerte" : "ok");
   n.appendChild(creer("span", "", texte));
@@ -146,7 +147,7 @@ function notifier(texte, genre = "info") {
   setTimeout(() => {
     n.classList.add("sortie");
     setTimeout(() => n.remove(), 300);
-  }, genre === "erreur" ? 5000 : 1800);
+  }, duree);
 }
 
 /* ------------------------------------------------------------------ *
@@ -248,7 +249,9 @@ const themeEditeur = EditorView.theme({
   },
   ".cm-bulle-virgule button:hover": { color: "var(--texte)", textDecoration: "underline" },
   ".cm-lint-marker-error": { content: "none" },
+  // zIndex : sous le voile des fenêtres de dialogue (50), comme .cm-panels ; par défaut, 500 et 300.
   ".cm-tooltip": {
+    zIndex: 40,
     backgroundColor: "var(--fond-dialogue)", color: "var(--texte)", border: "1px solid var(--bordure)",
     borderRadius: "var(--rayon)", boxShadow: "var(--ombre)", overflow: "hidden",
   },
@@ -261,7 +264,7 @@ const themeEditeur = EditorView.theme({
   ".cm-completionDetail": { marginLeft: "1.2em", fontFamily: "var(--police-ui)", fontStyle: "normal", fontSize: "11.5px", color: "var(--texte-discret)" },
   ".cm-completionMatchedText": { textDecoration: "none", fontWeight: "700" },
   ".cm-completionIcon": { opacity: "0.75", width: "1.2em", paddingRight: "0.4em" },
-  ".cm-panels": { backgroundColor: "var(--fond-barre)", color: "var(--texte)", borderColor: "var(--bordure)" },
+  ".cm-panels": { zIndex: 20, backgroundColor: "var(--fond-barre)", color: "var(--texte)", borderColor: "var(--bordure)" },
   ".cm-panels-bottom": { borderTop: "1px solid var(--bordure)" },
   // Rechercher / remplacer : deux lignes alignées (grille), tailles et marges de l'interface
   // (CodeMirror met par défaut un texte à 70 % et des champs de 17 px de haut).
@@ -1164,8 +1167,12 @@ async function menuRecents() {
 }
 
 function menuEnregistrer() {
-  ouvrirMenu($("#btn-plus-enregistrer"), [
-    { texte: "Enregistrer sous…", icone: "enregistrer-sous", raccourci: "Maj+S", action: () => enregistrer(true) },
+  // « Enregistrer sous » n'existe pas dans tous les navigateurs (Firefox, Safari).
+  const sous = infos.enregistrerSous === false ? [] : [
+    { texte: "Enregistrer sous…", icone: "enregistrer-sous", raccourci: "Maj+S", action: () => enregistrer(true) }, "-"];
+  ouvrirMenu($("#btn-plus-enregistrer"), [...sous,
+    { texte: "Partager par un lien…", icone: "partager", action: partager },
+    { texte: "Intégrer dans une page web…", icone: "integrer", action: integrerDansUnePage },
   ]);
 }
 
@@ -1495,16 +1502,99 @@ function placerConsoleIntegree() {
   if (enBas) defilerEnBas();  // le texte change de largeur : la fin reste visible
 }
 
-/* « <> » : copie le code HTML à coller dans une autre page, avec le programme affiché. */
-async function copierIntegration() {
+/* Code HTML à coller dans une autre page, avec le programme affiché (encodeURIComponent : aucun
+   guillemet ni chevron du programme ne peut sortir de l'attribut src). */
+function codeIntegration() {
   const programme = contenu().trimEnd();
-  const adresse = location.origin + location.pathname
+  const base = infos.web ? location.origin + location.pathname : ADRESSE_WEB;
+  const adresse = (integre ? base : new URL("e/", base).href)
     + (programme ? "#code=" + encodeURIComponent(programme + "\n") : "");
-  const html = `<iframe src="${adresse}" title="Éditeur Python Squama" width="100%" height="420" `
+  return `<iframe src="${adresse}" title="Éditeur Python Squama" width="100%" height="420" `
     + 'style="border: 1px solid #ccc; border-radius: 8px" loading="lazy"></iframe>';
-  notifier(await copierTexte(html) ? "Code copié : colle-le dans ta page, en mode HTML."
+}
+
+/* « <> » de la page intégrée : copie ce code. */
+async function copierIntegration() {
+  notifier(await copierTexte(codeIntegration()) ? "Code copié : colle-le dans ta page, en mode HTML."
     : "Le navigateur a refusé la copie.", "info");
 }
+
+/* « Partager » (flèche d'Enregistrer) : un lien qui contient le programme affiché, compressé (lu par api-web.js). Rien
+   n'est envoyé à un serveur. L'application donne un lien vers la version web. */
+const ADRESSE_WEB = "https://web.squama.app/";
+const LIEN_LONG = 8000;  // au-delà, certaines messageries coupent les adresses
+
+async function lienDePartage(nom, code) {
+  const base = infos.web ? location.origin + location.pathname : ADRESSE_WEB;
+  if (!window.CompressionStream) return base + "#code=" + encodeURIComponent(code);  // navigateur ancien
+  const flux = new Blob([JSON.stringify({ nom, code })]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  let octets = "";
+  for (const o of new Uint8Array(await new Response(flux).arrayBuffer())) octets += String.fromCharCode(o);
+  return base + "#p=" + btoa(octets).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function partager() {
+  const o = actif;
+  if (!contenu(o).trim()) return notifier("Écris d'abord un programme à partager.");
+  const lien = await lienDePartage(o.nom, contenu(o));
+  dialoguePartage({
+    titre: `Partager « ${o.nom} »`,
+    texte: "Ce lien ouvre une copie du programme dans Squama, sur le web. Le programme est dans le lien lui-même : "
+      + "rien n'est gardé sur un serveur, et tes changements suivants n'y seront pas. Pense à enregistrer ton fichier.",
+    valeur: lien, nomChamp: "Lien de partage", bouton: "Copier le lien", copie: "Lien copié.",
+    alerte: lien.length > LIEN_LONG && "Ce programme est long : une messagerie peut couper le lien. "
+      + "Essaie-le après l'envoi, ou envoie plutôt le fichier.",
+  });
+}
+
+/* « Intégrer » (flèche d'Enregistrer) : le même éditeur que la page e/, dans un cours en ligne, un blog… */
+function integrerDansUnePage() {
+  if (!contenu().trim()) return notifier("Écris d'abord un programme à intégrer.");
+  dialoguePartage({
+    titre: `Intégrer « ${actif.nom} »`,
+    texte: "Ce code affiche l'éditeur et la console dans une page web (cours en ligne, blog…), avec ce programme "
+      + "au départ. Colle-le dans la page, en mode HTML.",
+    valeur: codeIntegration(), nomChamp: "Code à coller", bouton: "Copier le code", copie: "Code copié.",
+  });
+}
+
+function dialoguePartage({ titre, texte, valeur, nomChamp, bouton, copie, alerte }) {
+  const d = creer("div", "dialogue partage");
+  d.setAttribute("role", "dialog");
+  d.setAttribute("aria-label", titre);
+  const champ = creer("input");
+  champ.readOnly = true;
+  champ.value = valeur;
+  champ.setAttribute("aria-label", nomChamp);
+  champ.onfocus = () => champ.select();
+  const pied = creer("div", "pied-dialogue");
+  const fermer = creer("button", "bouton", "Fermer");
+  const copier = creer("button", "bouton principal", bouton);
+  fermer.onclick = fermerDialogue;
+  // Le texte est prêt avant le clic : Safari refuse une copie qui n'est pas immédiate.
+  copier.onclick = async () => {
+    const ok = await copierTexte(valeur);
+    if (ok) fermerDialogue();
+    else champ.focus();
+    notifier(ok ? copie : "Copie refusée par le navigateur : copie le texte toi-même.", ok ? "info" : "erreur");
+  };
+  pied.append(fermer, creer("span", "espace"), copier);
+  d.append(creer("h2", "", titre), creer("p", "", texte), champ);
+  if (alerte) d.append(creer("p", "lien-long", alerte));
+  d.append(pied);
+  ouvrirDialogue(d);
+}
+
+/* Programme reçu par un lien (version web) : ouvert à côté du travail en cours, jamais lancé. */
+function recevoirProgramme(r) {
+  if (!r.erreur) {
+    const deja = onglets.find((o) => o.nom === r.nom && contenu(o) === r.contenu);
+    if (deja) activerOnglet(deja);
+    else afficherFichierOuvert(r);
+  }
+  notifier(r.erreur || "Programme reçu par un lien : lis-le avant de l'exécuter.", r.erreur ? "erreur" : "info", 6000);
+}
+
 async function copierTexte(texte) {
   // Dans une iframe, les navigateurs refusent souvent navigator.clipboard : l'ancienne méthode
   // d'abord, tout de suite après le clic (ensuite, elle serait refusée aussi).
@@ -2011,7 +2101,10 @@ async function demarrer() {
   document.body.classList.toggle("version-web", !!infos.web);
   document.body.classList.toggle("barre-titre-mac", !!infos.barreTitreMac);
   if (infos.barreTitreWindows) activerBarreTitreWindows();
-  if (infos.enregistrerSous === false) $("#btn-plus-enregistrer").hidden = true;
+  if (infos.enregistrerSous === false) {
+    $("#btn-plus-enregistrer").dataset.aide = "Partager";
+    $("#btn-plus-enregistrer").setAttribute("aria-label", "Partager");
+  }
   envoyerZoneEditeur();
   $("#numero-version").textContent = infos.version;
   $("#badge-version").dataset.aide = `Squama ${infos.version} · Python ${infos.python}`;
@@ -2042,6 +2135,7 @@ async function demarrer() {
   activerOnglet(onglets[Math.min(Math.max(0, infos.ongletActif || 0), onglets.length - 1)]);
   document.body.classList.add("pret");
   ajusterBarreOutils();
+  if (infos.recu) recevoirProgramme(infos.recu);
   if (!integre) vue.focus();
 }
 
@@ -2094,7 +2188,7 @@ function aProposDepuisLeMenu() {
   aPropos();
 }
 
-window.squama = { recevoir, demanderFermeture, etatOnglets, ouvrirFichiers, commenter, aPropos: aProposDepuisLeMenu };
+window.squama = { recevoir, demanderFermeture, etatOnglets, ouvrirFichiers, recevoirProgramme, commenter, aPropos: aProposDepuisLeMenu };
 
 if (window.pywebview && window.pywebview.api && window.pywebview.api.demarrer) demarrer();
 else window.addEventListener("pywebviewready", demarrer, { once: true });

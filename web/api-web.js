@@ -316,14 +316,20 @@
 
   // Le travail en cours (tous les onglets) est gardé dans le navigateur :
   // un rechargement de page ne le perd pas.
+  let dernierBrouillon = null;
   function sauverBrouillon() {
     const lire = window.squama && window.squama.etatOnglets;
     if (!lire) return;
     const etat = lire();
+    // Rien de nouveau ici : ne pas écraser ce qu'une autre fenêtre de Squama a gardé depuis
+    // (un lien reçu s'ouvre souvent dans une deuxième fenêtre).
+    const texte = JSON.stringify(etat);
+    if (texte === dernierBrouillon) return;
+    dernierBrouillon = texte;
     const vide = etat.onglets.length === 1 && !etat.onglets[0].contenu && !etat.onglets[0].aUnFichier;
     try {
       if (vide) localStorage.removeItem(CLE_BROUILLON);
-      else localStorage.setItem(CLE_BROUILLON, JSON.stringify(etat));
+      else localStorage.setItem(CLE_BROUILLON, texte);
     } catch (e) { /* stockage plein ou interdit : tant pis */ }
   }
 
@@ -376,11 +382,69 @@
     return "linux";
   }
 
-  /* …/e/#code=print(%22Bonjour%22) : après le #, le programme n'est pas envoyé au serveur. */
-  function programmeDeLAdresse() {
-    const m = location.hash.match(/^#code=(.*)$/);
-    try { return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; }  // mal encodé
+  /* Programme contenu dans l'adresse. Après le #, il n'est pas envoyé au serveur.
+       #code=print(%22Bonjour%22)  le programme en clair (pages intégrées, écrit à la main) ;
+       #p=…                        {nom, code} compressé, fait par « Partager » (lienDePartage, app.js).
+     Le lien peut venir de n'importe qui : on n'en garde que deux textes, jamais du HTML, le nom est
+     nettoyé, la taille limitée, et le programme n'est jamais lancé tout seul.
+     Renvoie null (pas de programme), {nom, contenu, ref} ou {erreur}. */
+  async function programmeDeLAdresse() {
+    const m = location.hash.match(/^#(code|p)=(.+)$/);
+    if (!m) return null;
+    try {
+      let nom = "programme.py", code;
+      if (m[1] === "code") code = decodeURIComponent(m[2]);
+      else {
+        const lu = JSON.parse(await decompresser(m[2]));
+        code = lu.code;
+        nom = nomRecu(lu.nom);
+      }
+      if (typeof code !== "string") throw new Error("pas de programme");
+      if (code.length > infosSite.tailleMaxFichier) throw new Error("trop long");
+      return code ? { nom, contenu: nettoyer(code, nom), ref: null } : null;
+    } catch (e) {
+      return { erreur: "Ce lien est incomplet ou abîmé : redemande-le à la personne qui te l'a envoyé." };
+    }
   }
+
+  /* Seulement un nom de fichier Python : pas de dossier, ni de caractères invisibles ou qui
+     changent le sens de lecture (qui feraient passer un nom pour un autre). */
+  function nomRecu(nom) {
+    const propre = typeof nom === "string"
+      ? nom.normalize("NFC").replace(/[^\p{L}\p{M}\p{N} _.()-]/gu, "").replace(/^[ .]+/, "").replace(/\.py$/i, "").slice(0, 60).trim() : "";
+    return (propre || "programme") + ".py";
+  }
+
+  /* Base64 (variante pour les adresses) → texte décompressé. On s'arrête dès que le résultat est
+     trop gros : quelques Ko bien choisis peuvent se décompresser en plusieurs Go. */
+  async function decompresser(texte) {
+    const octets = Uint8Array.from(atob(texte.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const lecteur = new Blob([octets]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+    const morceaux = [];
+    let taille = 0;
+    for (;;) {
+      const { done, value } = await lecteur.read();
+      if (done) break;
+      taille += value.length;
+      if (taille > infosSite.tailleMaxFichier) { lecteur.cancel().catch(() => {}); throw new Error("trop long"); }
+      morceaux.push(value);
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(await new Blob(morceaux).arrayBuffer());
+  }
+
+  /* Page entière : le programme reçu s'ouvre dans un nouvel onglet, à côté du travail en cours. Il
+     quitte l'adresse (recharger la page ne l'ouvre pas une deuxième fois). */
+  async function prendreProgrammeRecu() {
+    const recu = await programmeDeLAdresse();
+    if (/^#(code|p)=/.test(location.hash)) window.history.replaceState(null, "", location.pathname + location.search);
+    return recu;
+  }
+  // Lien collé dans l'adresse d'une page déjà ouverte : le navigateur ne la recharge pas.
+  if (!integre) addEventListener("hashchange", async () => {
+    if (!infosSite || !window.squama) return;
+    const recu = await prendreProgrammeRecu();
+    if (recu) window.squama.recevoirProgramme(recu);
+  });
 
   /* ---------------- L'API vue par l'interface ---------------- */
   const api = {
@@ -393,10 +457,10 @@
         // Aucun réglage ni brouillon : chaque affichage repart du programme donné par la page.
         reglages = valider({});
         for (const type of ["pointerdown", "keydown", "focusin"]) addEventListener(type, preparer, { once: true, capture: true });
-        const code = programmeDeLAdresse();
+        const recu = await programmeDeLAdresse();
         return Object.assign(infos, {
           reglages, integre, plateforme: plateforme(),
-          onglets: code ? [{ nom: "programme.py", contenu: nettoyer(code, "programme.py"), ref: null }] : [],
+          onglets: recu && !recu.erreur ? [recu] : [],
         });
       }
       reglages = lireReglages();
@@ -418,6 +482,7 @@
           aUnFichier: !!o.aUnFichier, enregistre: o.enregistre != null ? String(o.enregistre) : null,
         })) : [],
         ongletActif: brouillon ? brouillon.actif : 0,
+        recu: await prendreProgrammeRecu(),
       });
     },
 

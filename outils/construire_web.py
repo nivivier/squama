@@ -266,6 +266,9 @@ class Serveur(http.server.SimpleHTTPRequestHandler):
         if not os.environ.get("SANS_ENTETES"):
             self.send_header("Cross-Origin-Opener-Policy", "same-origin")
             self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            if self.path.split("?")[0] == "/worker.js":
+                self.send_header("Content-Security-Policy",
+                                 "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
         if "/pyodide/" not in self.path:
             self.send_header("Cache-Control", "no-store")
         super().end_headers()

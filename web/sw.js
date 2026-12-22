@@ -45,6 +45,10 @@ self.addEventListener("fetch", (e) => {
     entetes.set("Cross-Origin-Opener-Policy", "same-origin");
     entetes.set("Cross-Origin-Embedder-Policy", "require-corp");
     entetes.set("Cross-Origin-Resource-Policy", "same-origin");
+    // Le programme de l'élève ne peut rien envoyer à un autre site (voir .htaccess).
+    if (url.pathname.endsWith("/worker.js")) {
+      entetes.set("Content-Security-Policy", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
+    }
     return new Response(reponse.body, { status: reponse.status, statusText: reponse.statusText, headers: entetes });
   }));
 });
